@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CM108-GPIO-compatible USB sound cards (decimal IDs). Keep in sync with Cm108Ptt.isCm108. -->
+<resources>
+    <!-- C-Media CM108 / CM108AH / CM119 / CM119A/B / HS-100 (VID 0x0D8C) -->
+    <usb-device vendor-id="3468" product-id="8" />
+    <usb-device vendor-id="3468" product-id="9" />
+    <usb-device vendor-id="3468" product-id="10" />
+    <usb-device vendor-id="3468" product-id="11" />
+    <usb-device vendor-id="3468" product-id="12" />
+    <usb-device vendor-id="3468" product-id="13" />
+    <usb-device vendor-id="3468" product-id="14" />
+    <usb-device vendor-id="3468" product-id="15" />
+    <usb-device vendor-id="3468" product-id="19" />
+    <usb-device vendor-id="3468" product-id="20" />
+    <usb-device vendor-id="3468" product-id="313" />
+    <usb-device vendor-id="3468" product-id="314" />
+    <usb-device vendor-id="3468" product-id="316" />
+    <!-- SSS1621 / SSS1623 (VID 0x0C76) -->
+    <usb-device vendor-id="3190" product-id="5637" />
+    <usb-device vendor-id="3190" product-id="5639" />
+    <usb-device vendor-id="3190" product-id="5643" />
+    <!-- AIOC (All-In-One-Cable), VID 0x1209 PID 0x7388 -->
+    <usb-device vendor-id="4617" product-id="29576" />
+</resources>

@@ -45,8 +45,13 @@ class PatService : Service() {
         PatState.set(PatState.Status.STARTING)
         val dataDir = filesDir.absolutePath
         thread(name = "pat-start") {
-            if (restart) patmobile.Patmobile.stop(10_000)
+            if (restart) {
+                patmobile.Patmobile.stop(10_000)
+                stopRadio()
+            }
             try {
+                // Radio services first: Pat connects to rigctld when it loads.
+                startRadio(dataDir)
                 patmobile.Patmobile.start(dataDir, PatState.HTTP_ADDR, object : patmobile.Listener {
                     override fun onLog(line: String) {
                         Log.i(TAG, line)
@@ -73,6 +78,7 @@ class PatService : Service() {
     private fun stopPat() {
         thread(name = "pat-stop") {
             patmobile.Patmobile.stop(10_000)
+            stopRadio()
             PatState.set(PatState.Status.STOPPED)
             ContextCompat.getMainExecutor(this).execute {
                 releaseWakeLock()
@@ -84,8 +90,75 @@ class PatService : Service() {
 
     override fun onDestroy() {
         releaseWakeLock()
-        if (patmobile.Patmobile.isRunning()) thread { patmobile.Patmobile.stop(5_000) }
+        thread { patmobile.Patmobile.stop(5_000); stopRadio() }
         super.onDestroy()
+    }
+
+    // ---- packet TNC + PTT ---------------------------------------------------
+
+    private var btBridge: BluetoothKissBridge? = null
+
+    /** Starts the packet TNC and CM108 PTT per RadioSettings, and syncs Pat's config. */
+    private fun startRadio(dataDir: String) {
+        val s = RadioSettings(this)
+        val pm = patmobile.Patmobile.DefaultAGWPEAddr
+
+        when (s.packetMode) {
+            RadioSettings.PacketMode.OFF -> PatState.packetStatus = "Off"
+            RadioSettings.PacketMode.BLUETOOTH, RadioSettings.PacketMode.NETWORK -> try {
+                val bt = s.packetMode == RadioSettings.PacketMode.BLUETOOTH
+                val kissAddr = if (bt) patmobile.Patmobile.DefaultKissAddr else s.networkKiss
+                patmobile.Patmobile.startPacketTNC(
+                    pm, if (bt) "listen" else "dial", kissAddr,
+                    s.paclen.toLong(), 4L, s.baud.toLong(), s.txDelayMs.toLong()
+                )
+                patmobile.Patmobile.configurePacket(dataDir, pm)
+                if (bt) {
+                    btBridge = BluetoothKissBridge(this, s.btAddress, kissAddr) { msg ->
+                        PatState.packetStatus = "${s.btName}: $msg"
+                    }.also { it.start() }
+                } else {
+                    PatState.packetStatus = "Network TNC ${s.networkKiss}"
+                }
+            } catch (e: Exception) {
+                PatState.packetStatus = "Failed: ${e.message}"
+                Log.e(TAG, "packet TNC", e)
+            }
+        }
+
+        var pttOk = false
+        if (s.pttEnabled) {
+            val ptt = Cm108Ptt(this, s.cm108Gpio)
+            try {
+                ptt.open()
+                patmobile.Patmobile.startRigctl(
+                    patmobile.Patmobile.DefaultRigctlAddr, ptt, s.pttWatchdogSec.toLong(),
+                    object : patmobile.PttListener {
+                        override fun onPtt(on: Boolean) { PatState.transmitting = on }
+                    }
+                )
+                activePtt = ptt
+                pttOk = true
+                PatState.pttStatus = "CM108 GPIO${s.cm108Gpio} ready"
+            } catch (e: Exception) {
+                ptt.close()
+                PatState.pttStatus = "Failed: ${e.message}"
+                Log.e(TAG, "CM108 PTT", e)
+            }
+        } else {
+            PatState.pttStatus = "Off"
+        }
+        // Only point Pat at our rig if it is actually up. Otherwise Pat
+        // would refuse ARDOP/VARA connects with "PTT rig not loaded".
+        runCatching { patmobile.Patmobile.configurePtt(dataDir, patmobile.Patmobile.DefaultRigctlAddr, pttOk) }
+    }
+
+    private fun stopRadio() {
+        btBridge?.stop(); btBridge = null
+        patmobile.Patmobile.stopPacketTNC()
+        patmobile.Patmobile.stopRigctl()       // forces PTT off through the driver
+        activePtt?.close(); activePtt = null   // and once more directly, to be safe
+        PatState.transmitting = false
     }
 
     /** Partial wake lock so HF/packet sessions survive screen-off. */
@@ -129,6 +202,10 @@ class PatService : Service() {
         private const val NOTIF_ID = 1
         const val ACTION_STOP = "org.example.patandroid.STOP"
         const val ACTION_RESTART = "org.example.patandroid.RESTART"
+
+        /** The CM108 device while PTT is live (shared with the PTT test button). */
+        @Volatile var activePtt: Cm108Ptt? = null
+            private set
 
         fun start(ctx: Context, action: String? = null) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, PatService::class.java).setAction(action))

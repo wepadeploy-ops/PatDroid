@@ -7,7 +7,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Phase 2 (Bluetooth KISS TNC) will add BLUETOOTH_CONNECT / BLUETOOTH_SCAN. -->
+
+    <!-- Bluetooth KISS TNC (Phase 2) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
+    <!-- CM108 USB sound card PTT -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application
         android:label="@string/app_name"
@@ -24,14 +32,27 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Plugging in a CM108/AIOC interface offers to open Pat, which
+                 also grants USB permission ("always open" remembers it). -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
         </activity>
+
+        <activity
+            android:name=".RadioSettingsActivity"
+            android:exported="false"
+            android:label="Radio interfaces" />
 
         <activity
             android:name=".SetupActivity"
             android:exported="false"
             android:label="@string/setup_title" />
 
-        <!-- connectedDevice fits a radio/TNC link; Play may ask you to justify it. -->
+        <!-- connectedDevice covers the Bluetooth TNC and USB sound card links. -->
         <service
             android:name=".PatService"
             android:exported="false"

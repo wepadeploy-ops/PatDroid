@@ -15,6 +15,11 @@ object PatState {
     @Volatile var lastError: String? = null
         private set
 
+    /** Human-readable status of the packet TNC / PTT, shown in Radio settings. */
+    @Volatile var packetStatus: String = "Off"
+    @Volatile var pttStatus: String = "Off"
+    @Volatile var transmitting: Boolean = false
+
     private val main = Handler(Looper.getMainLooper())
     private val observers = mutableSetOf<(Status) -> Unit>()
     private val logBuffer = ArrayDeque<String>()

@@ -9,13 +9,20 @@ pat-android/
 ├── third_party/pat/        git submodule: upstream Pat (unmodified)
 ├── patmobile/              Go wrapper → patmobile.aar
 │   ├── patmobile.go        Start / Stop / WaitReady / AbortConnection / stdio → Kotlin
-│   └── config.go           first-run config helpers (callsign, password, locator)
+│   ├── config.go           first-run config helpers (callsign, password, locator)
+│   ├── radio.go            packet TNC + PTT services, Pat config wiring
+│   ├── ax25tnc/            software TNC: AX.25 v2.0 connected mode over KISS, AGWPE server
+│   └── rigctl/             rigctld stand-in that forwards Pat's PTT to Kotlin
 ├── scripts/build-aar.sh    gomobile bind for arm64, arm, x86_64
 ├── android/                Kotlin app
 │   └── app/src/main/java/org/example/patandroid/
 │       ├── PatService.kt   foreground service (connectedDevice) + wake lock
 │       ├── MainActivity.kt WebView shell around Pat's web UI
 │       ├── SetupActivity.kt callsign / password / grid
+│       ├── RadioSettingsActivity.kt  packet TNC + PTT settings, PTT test button
+│       ├── BluetoothKissBridge.kt    RFCOMM (SPP) ⇄ local KISS socket relay
+│       ├── Cm108Ptt.kt     CM108/CM119/SSS162x/AIOC GPIO PTT over USB HID
+│       ├── RadioSettings.kt
 │       └── PatState.kt     shared status + log ring buffer
 └── .github/workflows/build.yml  CI: AAR + debug APK
 ```
@@ -50,14 +57,49 @@ Run `gradle wrapper` once inside `android/` if you want a checked-in `./gradlew`
 - The reload loop matches Pat's `main.go`, so "reload config" in the web UI works.
 - `AppName` is unchanged ("Pat"). Pat's buildinfo asks forks not to bump the version unless they use a unique AppName, because Winlink identifies client software by it.
 
-## Next phases (from the plan)
+## Phase 2: Packet over a KISS TNC
 
-- **Phase 2: Bluetooth KISS TNC.** Pat's `serial-tnc` engine opens a serial device path. Plan: the Go wrapper opens a pty (`/dev/ptmx`). Kotlin pumps bytes between the Bluetooth RFCOMM socket and the pty master. Pat's `serial-tnc.path` points at the pty slave.
-- **Phase 3: USB serial / PACTOR.** Same pty bridge, fed by usb-serial-for-android.
-- **Phase 4: ARDOP/VARA.** These are TCP already. Point `ardop.addr` / `vara.host` at a modem on the LAN.
+Pat's `serial-tnc` engine is the Kenwood command-mode driver, not KISS, and Android has no kernel AX.25. So the app has its own small software TNC, and Pat uses its standard **AGWPE** engine:
+
+```
+Pat ──AGWPE──▶ 127.0.0.1:8000 ─▶ ax25tnc (AX.25 links) ─▶ KISS ─▶ 127.0.0.1:8001 ⇄ BluetoothKissBridge ⇄ RFCOMM ⇄ TNC ⇄ radio
+                                                          └──── or dial a network KISS TNC (Direwolf etc.)
+```
+
+- **Supports:** connect (direct or via digipeaters), data, disconnect, inbound P2P connects to your callsign, UI frames, and the outstanding-frame queries Pat uses for flow control.
+- **Link behaviour:** modulo-8 window (k=4 by default), REJ and poll recovery, and N2 retries. T1 scales with the digipeater count and with the airtime of outstanding frames at the configured baud.
+- **Tested:** `ax25tnc/e2e_test.go` runs **Pat's own AGWPE client** (wl2k-go) on both ends over a simulated radio channel. It moves 8 KB each way on a clean channel and with 15% frame loss. It also passes at 25% loss and under the race detector.
+- **Setup:** pair the TNC in Android Bluetooth settings, then go to *Menu → Radio: packet TNC & PTT → Bluetooth KISS TNC*. In Pat, connect with `ax25:///RMSCALL-10` (or `ax25:///DIGI/RMSCALL-10`).
+- **Not yet supported:** Bluetooth **LE** KISS (for example a TNC4 in BLE-only mode). Use Classic/SPP for now.
+
+## CM108 USB sound card PTT
+
+```
+Pat (ardop/varahf/varafm ptt_ctrl) ──hamlib tcp──▶ 127.0.0.1:4532 rigctl stand-in ─▶ Cm108Ptt.setPtt() ─▶ USB HID SET_REPORT ─▶ GPIO ─▶ radio PTT
+```
+
+- **How it keys:** `Cm108Ptt` sends the 4-byte CM108 HID output report `[0, mask, state, 0]`, the same report Direwolf writes through hidraw, as a control transfer. No root is needed.
+- **Supported hardware:** C-Media CM108/CM108AH/CM119/CM119A/B, SSS1621/1623 and the AIOC. GPIO3 is the default and can be changed.
+- **Safety:** PTT is forced off by a transmit watchdog (default 120 s), when Pat's rig connection drops, and on stop or restart. *Test PTT* keys for 1 second.
+- **Config:** when PTT is enabled and the device opens, the app adds an `android-ptt` hamlib rig to Pat's config and sets `rig` and `ptt_ctrl` for ARDOP, VARA HF and VARA FM. If it can't open the device, it leaves Pat's config without the rig.
+- **Permission:** plugging the interface in offers to open Pat. Choosing "always" grants USB access permanently.
+- **Rigctl tests:** `rigctl/rigctl_test.go` runs Pat's own hamlib TCP client against the stand-in. It checks PTT, frequency, unkey when the client disconnects, the watchdog, and unkey on shutdown.
+
+**Important:** PTT only matters when the *audio* modem runs on the phone as well, using the same USB sound card. That is the on-device ARDOP work below. Until then, the PTT path is complete and testable with *Test PTT*, but nothing in the app sends audio yet. KISS TNCs key the radio themselves and don't need it.
+
+## Next phases
+
+- **Phase 3: USB serial / PACTOR.** usb-serial-for-android, bridged like the Bluetooth TNC.
+- **Phase 4: ARDOP/VARA.**
+  - (a) Remote modems over TCP on the LAN.
+  - (b) ardopcf built with the NDK and Oboe/AAudio on the CM108 sound card. Its host-PTT requests go to Pat, and Pat keys the radio through the `android-ptt` rig above.
+- **Packet without a hardware TNC (optional).** A 1200-baud AFSK modem on the CM108 sound card, plugged into `ax25tnc` in place of KISS, with PTT from `Cm108Ptt`.
 
 ## Known gaps in this scaffold
 
-- Not yet compiled: the workspace it was written in could not reach the Go module proxy or Google's Android SDK host. Expect a few small compile fixes on the first build.
+- **Not yet built as an APK:** the workspace it was written in couldn't reach the Go module proxy or Google's Android SDK host.
+  - `ax25tnc` and `rigctl` (standard library only) **were** compiled and tested there.
+  - The wrapper was type-checked and cross-compiled for android/arm64 against stubs of Pat's API.
+  - The Kotlin hasn't been compiled. Expect a few small fixes on the first build.
 - The password is stored in Pat's `config.json` (mode 0600, app-private). Move it to Android Keystore before release.
 - The web UI listens on loopback only. Other apps on the same device could still reach it. Consider a random port plus a token.

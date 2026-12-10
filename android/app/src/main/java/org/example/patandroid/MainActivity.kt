@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Station setup")
+        menu.add(0, 5, 0, "Radio: packet TNC & PTT")
         menu.add(0, 2, 1, "Reload")
         menu.add(0, 3, 2, "Abort connection")
         menu.add(0, 4, 3, "Stop Pat & exit")
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             1 -> startActivity(Intent(this, SetupActivity::class.java))
+            5 -> startActivity(Intent(this, RadioSettingsActivity::class.java))
             2 -> web.reload()
             3 -> patmobile.Patmobile.abortConnection(false)
             4 -> { PatService.start(this, PatService.ACTION_STOP); finishAndRemoveTask() }
