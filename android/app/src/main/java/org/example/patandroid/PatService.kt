@@ -1,0 +1,137 @@
+package org.example.patandroid
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlin.concurrent.thread
+
+/**
+ * Foreground service that owns the Go runtime running Pat.
+ * Keeps sessions alive while the screen is off or the UI is closed.
+ */
+class PatService : Service() {
+
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        goForeground()
+        when (intent?.action) {
+            ACTION_STOP -> { stopPat(); return START_NOT_STICKY }
+            ACTION_RESTART -> startPat(restart = true)
+            else -> startPat(restart = false)
+        }
+        return START_STICKY
+    }
+
+    // All Go calls that can block run off the main thread to avoid ANRs.
+    private fun startPat(restart: Boolean) {
+        if (!restart && patmobile.Patmobile.isRunning()) {
+            PatState.set(PatState.Status.RUNNING); return
+        }
+        PatState.set(PatState.Status.STARTING)
+        val dataDir = filesDir.absolutePath
+        thread(name = "pat-start") {
+            if (restart) patmobile.Patmobile.stop(10_000)
+            try {
+                patmobile.Patmobile.start(dataDir, PatState.HTTP_ADDR, object : patmobile.Listener {
+                    override fun onLog(line: String) {
+                        Log.i(TAG, line)
+                        PatState.appendLog(line)
+                    }
+                    override fun onStopped(errMsg: String) {
+                        if (errMsg.isEmpty()) PatState.set(PatState.Status.STOPPED)
+                        else PatState.set(PatState.Status.FAILED, errMsg)
+                    }
+                })
+                if (patmobile.Patmobile.waitReady(15_000)) {
+                    acquireWakeLock()
+                    PatState.set(PatState.Status.RUNNING)
+                } else {
+                    PatState.set(PatState.Status.FAILED, "HTTP server did not come up.\n" + PatState.recentLog().takeLast(800))
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "start failed", e)
+                PatState.set(PatState.Status.FAILED, e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun stopPat() {
+        thread(name = "pat-stop") {
+            patmobile.Patmobile.stop(10_000)
+            PatState.set(PatState.Status.STOPPED)
+            ContextCompat.getMainExecutor(this).execute {
+                releaseWakeLock()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        if (patmobile.Patmobile.isRunning()) thread { patmobile.Patmobile.stop(5_000) }
+        super.onDestroy()
+    }
+
+    /** Partial wake lock so HF/packet sessions survive screen-off. */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pat:server").apply {
+            setReferenceCounted(false); acquire()
+        }
+    }
+    private fun releaseWakeLock() { wakeLock?.takeIf { it.isHeld }?.release(); wakeLock = null }
+
+    private fun goForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, PatService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.sym_action_email)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.notif_running))
+            .setContentIntent(open)
+            .addAction(0, getString(R.string.notif_stop), stop)
+            .setOngoing(true)
+            .build()
+        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        ServiceCompat.startForeground(this, NOTIF_ID, n, type)
+    }
+
+    companion object {
+        private const val TAG = "Pat"
+        private const val CHANNEL = "pat_server"
+        private const val NOTIF_ID = 1
+        const val ACTION_STOP = "org.example.patandroid.STOP"
+        const val ACTION_RESTART = "org.example.patandroid.RESTART"
+
+        fun start(ctx: Context, action: String? = null) {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, PatService::class.java).setAction(action))
+        }
+    }
+}

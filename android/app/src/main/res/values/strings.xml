@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Pat Winlink</string>
+    <string name="setup_title">Station setup</string>
+    <string name="notif_channel">Pat server</string>
+    <string name="notif_running">Winlink client running</string>
+    <string name="notif_stop">Stop</string>
+    <string name="starting">Starting Pat…</string>
+    <string name="start_failed">Pat failed to start: %1$s</string>
+</resources>
