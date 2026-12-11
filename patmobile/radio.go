@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/example/pat-android/patmobile/afsk"
 	"github.com/example/pat-android/patmobile/ax25tnc"
 	"github.com/example/pat-android/patmobile/rigctl"
 	"github.com/la5nta/pat/app"
@@ -93,10 +95,88 @@ func StartPacketTNC(agwpeAddr, kissMode, kissAddr string, paclen, window, baud, 
 	return nil
 }
 
+// AudioOut plays modem audio on the USB sound card. Implemented in Kotlin.
+type AudioOut interface {
+	// Transmit keys PTT, plays pcm (16-bit LE mono at the output rate
+	// given to StartSoundcardTNC), waits until it has been played, and
+	// unkeys. It must always unkey, also on error.
+	Transmit(pcm []byte) error
+}
+
+// StartSoundcardTNC starts the packet TNC on the built-in 1200 baud AFSK
+// modem, for a plain USB sound card (CM108/AIOC) instead of a KISS TNC.
+// Received audio is passed in with FeedAudio.
+//
+// txDelayMs: flags sent while the radio keys up (0 = 300 ms).
+// txLevelPct: transmit audio amplitude, 1-100 % of full scale (0 = 50).
+func StartSoundcardTNC(agwpeAddr string, inRate, outRate int, out AudioOut, paclen, window, txDelayMs, txLevelPct int) error {
+	radioMu.Lock()
+	defer radioMu.Unlock()
+	if pktCancel != nil {
+		return errors.New("packet TNC already running")
+	}
+	if out == nil {
+		return errors.New("nil audio output")
+	}
+	m := afsk.New(afsk.Config{
+		InRate: inRate, OutRate: outRate,
+		Level:     float64(txLevelPct) / 100,
+		TxDelayMs: txDelayMs,
+		Transmit:  out.Transmit,
+		// Packet monitor in Pat's log: what went out and what was heard.
+		Monitor: func(tx bool, f []byte) {
+			dir := "RX"
+			if tx {
+				dir = "TX"
+			}
+			if fr, err := ax25tnc.DecodeFrame(f); err == nil {
+				logLine(fmt.Sprintf("[%s] %s", dir, fr))
+			} else {
+				logLine(fmt.Sprintf("[%s] %d bytes (not AX.25: %v)", dir, len(f), err))
+			}
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	tnc := ax25tnc.NewTNC(ax25tnc.NewKissStream(m.KissStream(ctx)),
+		ax25tnc.Config{Paclen: paclen, Window: window, Baud: 1200})
+	srv, err := ax25tnc.ListenAGWPE(agwpeAddr, tnc)
+	if err != nil {
+		cancel()
+		return fmt.Errorf("AGWPE listen %s: %w", agwpeAddr, err)
+	}
+	go m.Run(ctx)
+	go tnc.Run(ctx)
+	go srv.Serve(ctx)
+	pktCancel, pktTNC, pktLn = cancel, tnc, nil
+	modem.Store(m)
+	logLine(fmt.Sprintf("Packet TNC: AGWPE on %s, AFSK1200 sound card modem (rx %d Hz, tx %d Hz)", agwpeAddr, inRate, outRate))
+	return nil
+}
+
+// modem is the running sound card modem, if any (read on the audio thread).
+var modem atomic.Pointer[afsk.Modem]
+
+// FeedAudio passes received 16-bit LE mono PCM to the sound card modem.
+// Cheap no-op when the modem is not running.
+func FeedAudio(pcm []byte) {
+	if m := modem.Load(); m != nil {
+		m.Feed(pcm)
+	}
+}
+
+// ModemStatus summarizes the sound card modem for the UI ("" if not running).
+func ModemStatus() string {
+	if m := modem.Load(); m != nil {
+		return m.Status()
+	}
+	return ""
+}
+
 // StopPacketTNC stops the packet TNC (open links are dropped).
 func StopPacketTNC() {
 	radioMu.Lock()
 	defer radioMu.Unlock()
+	modem.Store(nil)
 	if pktCancel != nil {
 		pktCancel()
 		time.Sleep(100 * time.Millisecond) // let listeners close

@@ -6,7 +6,13 @@ import android.content.Context
 class RadioSettings(ctx: Context) {
     private val p = ctx.getSharedPreferences("radio", Context.MODE_PRIVATE)
 
-    enum class PacketMode { OFF, BLUETOOTH, NETWORK }
+    /** SOUNDCARD: built-in AFSK1200 modem on the CM108/AIOC USB sound card. */
+    enum class PacketMode { OFF, BLUETOOTH, NETWORK, SOUNDCARD }
+
+    /** Sound card modem transmit level, % of full scale. */
+    var txLevelPct: Int
+        get() = p.getInt("tx_level", 50)
+        set(v) = p.edit().putInt("tx_level", v.coerceIn(1, 100)).apply()
 
     var packetMode: PacketMode
         get() = runCatching { PacketMode.valueOf(p.getString("packet_mode", "OFF")!!) }.getOrDefault(PacketMode.OFF)

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency &amp; welfare messages</title>
+<style>
+  :root { --bg: #f4f7f7; --card: #fff; --text: #14201f; --muted: #52625f; --line: #d5dfdd;
+    --accent: #0b6e66; --accent-ink: #fff; --emerg: #b3261e; --ok: #1d7a3a; --warn: #8a5a00;
+    --input: #fff; --chosen: #e6f4f2; --chosen-emerg: #fdecea; --alert-bg: #fdecea; --alert-line: #f1b8b3; --alert-ink: #5f1410; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1214; --card: #181d20; --text: #e4ebea; --muted: #9db0ad; --line: #2c3538;
+      --accent: #4fc3b8; --accent-ink: #062320; --emerg: #ff8a80; --ok: #6fdc8c; --warn: #f2c14e;
+      --input: #11161a; --chosen: #133331; --chosen-emerg: #3a1f1f; --alert-bg: #3a1f1f; --alert-line: #6b2b2b; --alert-ink: #ffd6d2;
+      color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 12px 14px 40px; }
+  header { display: flex; align-items: flex-start; gap: 12px; margin: 8px 0 12px; }
+  h1 { font-size: 24px; line-height: 1.2; margin: 0; flex: 1; }
+  h2 { font-size: 19px; margin: 0 0 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 12px 0; }
+  .call911 { background: var(--alert-bg); border-color: var(--alert-line); color: var(--alert-ink); font-weight: 600; }
+  .muted { color: var(--muted); }
+  .small { font-size: 14.5px; }
+  ul.notes { margin: 6px 0 0; padding-left: 20px; }
+  ul.notes li { margin: 4px 0; }
+  label.field { display: block; font-weight: 600; margin: 14px 0 6px; }
+  input[type=text], input[type=email], input[type=tel], textarea {
+    width: 100%; font: inherit; color: var(--text); background: var(--input); border: 1.5px solid var(--line);
+    border-radius: 10px; padding: 11px 12px; }
+  input:focus, textarea:focus { outline: 3px solid #7fd3cb; border-color: var(--accent); }
+  textarea { min-height: 110px; resize: vertical; }
+  .choices { display: grid; gap: 8px; }
+  .choices.two { grid-template-columns: 1fr 1fr; }
+  .choice { display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line); border-radius: 10px;
+    padding: 11px 12px; cursor: pointer; background: var(--input); }
+  .choice input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+  .choice:has(input:checked) { border-color: var(--accent); background: var(--chosen); }
+  .choice.emerg:has(input:checked) { border-color: var(--emerg); background: var(--chosen-emerg); }
+  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  button { font: inherit; cursor: pointer; border-radius: 22px; padding: 9px 16px;
+    border: 1.5px solid var(--accent); background: var(--card); color: var(--accent); }
+  .quick button { font-size: 15px; padding: 6px 12px; border-color: var(--line); color: var(--text); }
+  button.primary { background: var(--accent); color: var(--accent-ink); width: 100%; padding: 14px; font-weight: 700; margin-top: 16px; }
+  button:disabled { opacity: .5; cursor: default; }
+  #lang { padding: 6px 12px; font-size: 15px; }
+  #counter { margin-top: 6px; }
+  #counter.bad { color: var(--emerg); font-weight: 600; }
+  #error { color: var(--emerg); font-weight: 600; margin-top: 10px; min-height: 1em; }
+  .code { font: 700 30px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 4px; margin: 6px 0; }
+  .req { border-top: 1px solid var(--line); padding: 10px 0; display: flex; gap: 12px; align-items: flex-start; }
+  .req:first-child { border-top: none; }
+  .req .id { font: 700 16px ui-monospace, Consolas, monospace; letter-spacing: 1px; }
+  .req .main { flex: 1; min-width: 0; }
+  .req .text { word-wrap: break-word; }
+  .st { font-weight: 600; }
+  .st.PENDING { color: var(--warn); } .st.QUEUED { color: var(--accent); }
+  .st.SENT { color: var(--ok); } .st.DECLINED, .st.FAILED { color: var(--emerg); }
+  .req button { padding: 2px 10px; font-size: 13px; border-color: var(--line); color: var(--muted); }
+  .reply { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--chosen); border-left: 4px solid var(--accent); }
+  .reply .who { font-size: 14px; font-weight: 700; color: var(--accent); }
+  .reply .body { white-space: pre-wrap; word-wrap: break-word; margin-top: 2px; }
+  .fullcode { font: 700 17px ui-monospace, Consolas, monospace; letter-spacing: 1px; word-break: break-all; }
+  #checkForm { display: flex; gap: 8px; margin-top: 8px; }
+  #checkForm input { flex: 1; min-width: 0; width: auto; text-transform: uppercase; letter-spacing: 2px; }
+  header .h1wrap { flex: 1; min-width: 0; }
+  .hidden { display: none !important; }
+  footer { text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 data-t="title"></h1>
+    <button id="lang" type="button"></button>
+  </header>
+
+  <div class="card call911" data-t="call911"></div>
+
+  <div class="card">
+    <div id="about"></div>
+    <ul class="notes small">
+      <li data-t="public"></li>
+      <li data-t="noGuarantee"></li>
+      <li data-t="delay"></li>
+    </ul>
+  </div>
+
+  <div class="card hidden" id="unavailable"></div>
+
+  <form class="card" id="form" novalidate>
+    <h2 data-t="newMessage"></h2>
+
+    <label class="field" data-t="kindLabel"></label>
+    <div class="choices two">
+      <label class="choice"><input type="radio" name="kind" value="WELFARE" checked><span data-t="welfare"></span></label>
+      <label class="choice emerg"><input type="radio" name="kind" value="EMERGENCY"><span data-t="emergency"></span></label>
+    </div>
+
+    <label class="field" for="name" data-t="yourName"></label>
+    <input type="text" id="name" autocomplete="name" maxlength="40">
+
+    <label class="field" data-t="sendTo"></label>
+    <div class="choices">
+
+      <label class="choice"><input type="radio" name="dest" value="EMAIL" checked><span data-t="email"></span></label>
+      <label class="choice"><input type="radio" name="dest" value="CALLSIGN"><span data-t="ham"></span></label>
+    </div>
+    <label class="field" for="address" id="addressLabel"></label>
+    <input type="text" id="address" autocomplete="off" maxlength="80">
+
+    <label class="field" for="text" data-t="message"></label>
+    <textarea id="text" maxlength="1000"></textarea>
+    <div class="quick" id="quick"></div>
+    <div id="counter" class="small muted"></div>
+
+    <div id="error" role="alert"></div>
+    <button class="primary" type="submit" id="submit"></button>
+  </form>
+
+  <div class="card hidden" id="done">
+    <div data-t="received"></div>
+    <div class="code" id="doneCode"></div>
+    <div class="small muted" data-t="keepCode"></div>
+    <div class="small muted" style="margin-top:8px" data-t="fullCodeHint"></div>
+    <div class="fullcode" id="doneFull"></div>
+    <button type="button" id="another" style="margin-top:12px"></button>
+  </div>
+
+  <div class="card" id="mine">
+    <h2 data-t="yourMessages"></h2>
+    <div id="mineList"></div>
+    <form id="checkForm">
+      <input type="text" id="checkCode" maxlength="20" autocomplete="off" aria-label="code">
+      <button type="submit" data-t="checkBtn"></button>
+    </form>
+    <div class="small muted" style="margin-top:6px" data-t="checkHint"></div>
+  </div>
+
+  <footer class="small muted">PatDroid · Winlink · <span data-t="footer"></span></footer>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MAX_TEXT = 1000;
+
+const T = {
+  en: {
+    langBtn: "Español",
+    title: "Emergency & welfare messages",
+    call911: "In a life-threatening emergency, call 911 if you can.",
+    about: "A volunteer amateur radio operator ({op}) reviews each message and sends it by radio through Winlink, to an email address or to another Winlink station.",
+    aboutNoOp: "A volunteer amateur radio operator reviews each message and sends it by radio through Winlink, to an email address or to another Winlink station.",
+    public: "Radio messages are not private: others can read them. Don't include private information such as medical details, ID or account numbers.",
+    noGuarantee: "Delivery isn't guaranteed. If the recipient answers, the reply is shown here (on this device), but it also arrives by radio, so it may take hours. The operator can read replies too. Business or commercial messages aren't allowed.",
+    delay: "Approved messages go out the next time the operator connects to Winlink by radio, so delivery can take a while.",
+    newMessage: "New message",
+    kindLabel: "Type of message",
+    welfare: "I'm OK (welfare)",
+    emergency: "I need help (emergency)",
+    yourName: "Your name",
+    sendTo: "Send to",
+    email: "Email address",
+    ham: "Amateur radio station (Winlink)",
+    addrEMAIL: "Email address", phEMAIL: "name@example.com",
+    addrCALLSIGN: "Station callsign", phCALLSIGN: "e.g. KP4ABC",
+    message: "Message",
+    quick: ["I'm safe and well.", "I'm at a shelter.", "Don't worry about me.", "I need help."],
+    counter: "{n}/{max} characters",
+    tooLong: "Too long to send: please shorten the message.",
+    submit: "Send for approval",
+    submitting: "Sending…",
+    received: "Received. The operator will review it soon. Your code:",
+    keepCode: "Keep this code to check on your message later, here or from another device on this network.",
+    fullCodeHint: "To also see replies on another device, enter this full code there (keep it private):",
+    replyFrom: "Reply from {from}",
+    newReply: "New reply",
+    another: "Write another message",
+    yourMessages: "Your messages",
+    none: "Messages you send from this device appear here with their status.",
+    checkBtn: "Check",
+    checkHint: "Have a code from another device? Enter it to see the status (the full code also shows replies).",
+    notFound: "No message with that code (they're kept for 7 days).",
+    remove: "Hide",
+    footer: "Amateur radio emergency message service",
+    reason: "Reason:",
+    st: { PENDING: "Waiting for the operator's approval", DECLINED: "Not sent",
+          QUEUED: "Approved · will be sent on the operator's next radio connection",
+          SENT_EMAIL: "Sent through Winlink to the email address", SENT_CALLSIGN: "Sent through Winlink to the station",
+          FAILED: "Couldn't be sent; the operator may try again" },
+    err: { name: "Please enter your name.", address: "Please check the address: an email address or a callsign.",
+           text: "Please write a message.", too_long: "Too long to send: please shorten the message.",
+           rate: "Too many messages from this device. Please wait a few minutes.", full: "The queue is full. Please try again later.",
+           unavailable: "The service isn't available right now.", disabled: "This service has been switched off.",
+           network: "Can't reach the operator's phone. Are you still on the same Wi-Fi?" },
+  },
+  es: {
+    langBtn: "English",
+    title: "Mensajes de emergencia y bienestar",
+    call911: "En una emergencia que amenace la vida, llame al 911 si puede.",
+    about: "Un radioaficionado voluntario ({op}) revisa cada mensaje y lo envía por radio mediante Winlink, a un correo electrónico o a otra estación Winlink.",
+    aboutNoOp: "Un radioaficionado voluntario revisa cada mensaje y lo envía por radio mediante Winlink, a un correo electrónico o a otra estación Winlink.",
+    public: "Los mensajes por radio no son privados: otros pueden leerlos. No incluya información privada, como detalles médicos o números de identificación o de cuentas.",
+    noGuarantee: "La entrega no está garantizada. Si el destinatario contesta, la respuesta se muestra aquí (en este dispositivo), pero también llega por radio, así que puede tardar horas. El operador también puede leer las respuestas. No se permiten mensajes de negocios.",
+    delay: "Los mensajes aprobados salen la próxima vez que el operador se conecte a Winlink por radio, así que la entrega puede tardar.",
+    newMessage: "Mensaje nuevo",
+    kindLabel: "Tipo de mensaje",
+    welfare: "Estoy bien (bienestar)",
+    emergency: "Necesito ayuda (emergencia)",
+    yourName: "Su nombre",
+    sendTo: "Enviar a",
+    email: "Correo electrónico",
+    ham: "Estación de radioaficionado (Winlink)",
+    addrEMAIL: "Correo electrónico", phEMAIL: "nombre@ejemplo.com",
+    addrCALLSIGN: "Indicativo de la estación", phCALLSIGN: "p. ej. KP4ABC",
+    message: "Mensaje",
+    quick: ["Estoy a salvo y bien.", "Estoy en un refugio.", "No se preocupen por mí.", "Necesito ayuda."],
+    counter: "{n}/{max} caracteres",
+    tooLong: "Demasiado largo para enviar: acorte el mensaje.",
+    submit: "Enviar para aprobación",
+    submitting: "Enviando…",
+    received: "Recibido. El operador lo revisará pronto. Su código:",
+    keepCode: "Guarde este código para consultar su mensaje más tarde, aquí o desde otro dispositivo en esta red.",
+    fullCodeHint: "Para ver también las respuestas en otro dispositivo, escriba allí este código completo (no lo comparta):",
+    replyFrom: "Respuesta de {from}",
+    newReply: "Respuesta nueva",
+    another: "Escribir otro mensaje",
+    yourMessages: "Sus mensajes",
+    none: "Los mensajes que envíe desde este dispositivo aparecen aquí con su estado.",
+    checkBtn: "Consultar",
+    checkHint: "¿Tiene un código de otro dispositivo? Escríbalo para ver el estado (el código completo también muestra las respuestas).",
+    notFound: "No hay ningún mensaje con ese código (se guardan 7 días).",
+    remove: "Ocultar",
+    footer: "Servicio de mensajes de emergencia por radioaficionados",
+    reason: "Motivo:",
+    st: { PENDING: "Esperando la aprobación del operador", DECLINED: "No enviado",
+          QUEUED: "Aprobado · se enviará en la próxima conexión por radio del operador",
+          SENT_EMAIL: "Enviado por Winlink al correo electrónico", SENT_CALLSIGN: "Enviado por Winlink a la estación",
+          FAILED: "No se pudo enviar; el operador puede intentarlo de nuevo" },
+    err: { name: "Escriba su nombre.", address: "Revise la dirección: un correo electrónico o un indicativo.",
+           text: "Escriba un mensaje.", too_long: "Demasiado largo para enviar: acorte el mensaje.",
+           rate: "Demasiados mensajes desde este dispositivo. Espere unos minutos.", full: "La cola está llena. Intente más tarde.",
+           unavailable: "El servicio no está disponible en este momento.", disabled: "Este servicio fue apagado.",
+           network: "No se puede conectar con el teléfono del operador. ¿Sigue en la misma red Wi-Fi?" },
+  },
+};
+
+let lang = localStorage.getItem("ems_lang") || ((navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en");
+let info = null;
+let mine = JSON.parse(localStorage.getItem("ems_mine") || "[]"); // [{id, key, to, text, kind, dest}]
+let statuses = {};
+// Replies received after this time are marked new (it moves on while the page is being looked at).
+const seenAt = Number(localStorage.getItem("ems_seen") || 0);
+function markSeen() { if (document.visibilityState === "visible") localStorage.setItem("ems_seen", String(Date.now())); }
+function saveMine() { localStorage.setItem("ems_mine", JSON.stringify(mine)); }
+const codeOf = (m) => m.key ? m.id + "-" + m.key : m.id;
+
+function t(key) { return T[lang][key]; }
+function fmt(s, vars) { return s.replace(/\{(\w+)\}/g, (_, k) => vars[k]); }
+function el(tag, props, ...children) {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v != null) e.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-PatEMS": "1" }, body: JSON.stringify(body) };
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12000);
+  let r;
+  try { r = await fetch(path, { cache: "no-store", signal: ctl.signal, ...opts }); }
+  catch (e) { throw new Error("network"); }
+  finally { clearTimeout(timer); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || "unavailable");
+  return data;
+}
+
+// ---- form ---------------------------------------------------------------------------------------
+const val = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+
+function updateAddress() {
+  const d = val("dest"), a = $("address");
+  $("addressLabel").textContent = t("addr" + d);
+  a.placeholder = t("ph" + d);
+  a.type = d === "EMAIL" ? "email" : "text";
+  a.inputMode = d === "EMAIL" ? "email" : "text";
+  a.autocapitalize = d === "CALLSIGN" ? "characters" : "off";
+  updateCounter();
+}
+function updateCounter() {
+  const n = $("text").value.trim().length, c = $("counter");
+  if (n > MAX_TEXT) { c.textContent = t("tooLong"); c.classList.add("bad"); }
+  else { c.textContent = fmt(t("counter"), { n, max: MAX_TEXT }); c.classList.remove("bad"); }
+  return n;
+}
+document.querySelectorAll("input[name=dest]").forEach(r => r.addEventListener("change", updateAddress));
+$("text").addEventListener("input", updateCounter);
+
+$("form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("error").textContent = "";
+  const req = { kind: val("kind"), dest: val("dest"), name: $("name").value.trim(), address: $("address").value.trim(),
+                text: $("text").value.trim(), lang };
+  if (!req.name) return showError("name");
+  if (!req.address) return showError("address");
+  if (!req.text) return showError("text");
+  if (updateCounter() > MAX_TEXT) return showError("too_long");
+  const btn = $("submit"); btn.disabled = true; btn.textContent = t("submitting");
+  try {
+    const r = await api("/ems/api/submit", req);
+    const m = { id: r.id, key: r.key || "", to: req.address, text: req.text, kind: req.kind, dest: req.dest };
+    mine.unshift(m);
+    mine = mine.slice(0, 20); saveMine();
+    statuses[r.id] = { id: r.id, progress: "PENDING", dest: req.dest };
+    $("text").value = ""; updateCounter();
+    $("doneCode").textContent = r.id;
+    $("doneFull").textContent = codeOf(m);
+    $("form").classList.add("hidden"); $("done").classList.remove("hidden");
+    renderMine();
+    $("done").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { showError(e.message); }
+  finally { btn.disabled = false; btn.textContent = t("submit"); }
+});
+function showError(code) { $("error").textContent = t("err")[code] || t("err").unavailable; }
+$("another").onclick = () => { $("done").classList.add("hidden"); $("form").classList.remove("hidden"); $("text").focus(); };
+
+// ---- status of my messages --------------------------------------------------------------------
+function statusText(s) {
+  if (!s) return "…";
+  if (s.progress === "SENT") return t("st")["SENT_" + s.dest] || t("st").SENT_EMAIL;
+  return t("st")[s.progress] || s.progress;
+}
+function renderMine() {
+  const box = $("mineList"); box.replaceChildren();
+  if (!mine.length) { box.append(el("div", { class: "small muted" }, t("none"))); return; }
+  for (const m of mine) {
+    const s = statuses[m.id];
+    box.append(el("div", { class: "req" },
+      el("div", { class: "id" }, m.id),
+      el("div", { class: "main" },
+        m.to ? el("div", { class: "small muted" }, m.to) : null,
+        m.text ? el("div", { class: "text" }, m.text) : null,
+        el("div", { class: "st " + (s ? s.progress : "") }, statusText(s)),
+        s && s.reason ? el("div", { class: "small muted" }, t("reason") + " " + s.reason) : null,
+        (s && s.replies || []).map(p => el("div", { class: "reply" },
+          el("div", { class: "who" }, fmt(t("replyFrom"), { from: p.from }) + " · " + new Date(p.received).toLocaleString(lang),
+            p.received > seenAt ? " · " + t("newReply") : ""),
+          el("div", { class: "body" }, p.text)))),
+      el("button", { type: "button", onclick: () => { mine = mine.filter(x => x.id !== m.id); saveMine(); renderMine(); } }, t("remove"))));
+  }
+}
+let replyCount = -1;
+async function refresh() {
+  if (!mine.length) return;
+  try {
+    const r = await api("/ems/api/status", { ids: mine.map(codeOf) });
+    for (const s of r.requests) statuses[s.id] = s;
+    renderMine();
+    const n = r.requests.reduce((a, s) => a + (s.replies ? s.replies.length : 0), 0);
+    if (replyCount >= 0 && n > replyCount && document.visibilityState !== "visible") document.title = "(" + t("newReply") + ") " + t("title");
+    replyCount = n;
+  } catch (e) { /* keep the last known status */ }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { document.title = t("title"); setTimeout(markSeen, 20000); } });
+$("checkForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const code = $("checkCode").value.trim().toUpperCase().replace(/\s+/g, "");
+  if (!code) return;
+  const id = code.split("-")[0], key = code.includes("-") ? code.slice(id.length + 1) : "";
+  try {
+    const r = await api("/ems/api/status", { ids: [code] });
+    if (!r.requests.length) { alert(t("notFound")); return; }
+    const had = mine.find(m => m.id === id);
+    if (!had) mine.unshift({ id, key });
+    else if (key && !had.key) had.key = key;
+    saveMine();
+    statuses[id] = r.requests[0]; $("checkCode").value = ""; renderMine();
+  } catch (e) { alert(t("err")[e.message] || t("err").unavailable); }
+});
+
+// ---- language and start-up --------------------------------------------------------------------
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  document.querySelectorAll("[data-t]").forEach(n => n.textContent = t(n.dataset.t));
+  $("lang").textContent = t("langBtn");
+  $("about").textContent = info && info.operator ? fmt(t("about"), { op: info.operator }) : t("aboutNoOp");
+  $("submit").textContent = t("submit"); $("another").textContent = t("another");
+  $("checkCode").placeholder = "ABC123";
+  const q = $("quick"); q.replaceChildren();
+  for (const phrase of t("quick")) q.append(el("button", { type: "button", onclick: () => {
+    const ta = $("text"); ta.value = (ta.value.trim() ? ta.value.trim() + " " : "") + phrase; ta.focus(); updateCounter();
+  } }, phrase));
+  updateAddress(); renderMine();
+  if (info && !info.ready) { $("unavailable").textContent = t("err").unavailable; }
+}
+$("lang").onclick = () => { lang = lang === "en" ? "es" : "en"; localStorage.setItem("ems_lang", lang); applyLang(); };
+
+(async function start() {
+  applyLang();
+  try {
+    info = await api("/ems/api/info");
+    if (!info.ready) { $("unavailable").classList.remove("hidden"); $("form").classList.add("hidden"); }
+  } catch (e) {
+    $("unavailable").textContent = t("err")[e.message] || t("err").unavailable;
+    $("unavailable").classList.remove("hidden"); $("form").classList.add("hidden");
+  }
+  applyLang();
+  refresh();
+  setInterval(refresh, 15000);
+  setTimeout(markSeen, 20000);
+})();
+</script>
+</body>
+</html>

@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -28,6 +30,7 @@ class PatService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        EmsHub.init(this)
         goForeground()
         when (intent?.action) {
             ACTION_STOP -> { stopPat(); return START_NOT_STICKY }
@@ -65,6 +68,7 @@ class PatService : Service() {
                 if (patmobile.Patmobile.waitReady(15_000)) {
                     acquireWakeLock()
                     PatState.set(PatState.Status.RUNNING)
+                    EmsHub.applyServer(true) // public emergency page, if switched on
                 } else {
                     PatState.set(PatState.Status.FAILED, "HTTP server did not come up.\n" + PatState.recentLog().takeLast(800))
                 }
@@ -79,6 +83,7 @@ class PatService : Service() {
         thread(name = "pat-stop") {
             patmobile.Patmobile.stop(10_000)
             stopRadio()
+            EmsHub.applyServer(false)
             PatState.set(PatState.Status.STOPPED)
             ContextCompat.getMainExecutor(this).execute {
                 releaseWakeLock()
@@ -89,6 +94,7 @@ class PatService : Service() {
     }
 
     override fun onDestroy() {
+        EmsHub.applyServer(false)
         releaseWakeLock()
         thread { patmobile.Patmobile.stop(5_000); stopRadio() }
         super.onDestroy()
@@ -97,6 +103,13 @@ class PatService : Service() {
     // ---- packet TNC + PTT ---------------------------------------------------
 
     private var btBridge: BluetoothKissBridge? = null
+    private var usbModem: UsbAudioModem? = null
+    /** False if Android refused the microphone service type (app was in the background). */
+    @Volatile private var micAllowed = true
+
+    /** The CM108 HID interface can be claimed once: the modem and rigctl share it. */
+    private fun sharedPtt(s: RadioSettings): Cm108Ptt =
+        activePtt ?: Cm108Ptt(this, s.cm108Gpio).also { it.open(); activePtt = it }
 
     /** Starts the packet TNC and CM108 PTT per RadioSettings, and syncs Pat's config. */
     private fun startRadio(dataDir: String) {
@@ -104,6 +117,26 @@ class PatService : Service() {
         val pm = patmobile.Patmobile.DefaultAGWPEAddr
 
         when (s.packetMode) {
+            RadioSettings.PacketMode.SOUNDCARD -> try {
+                check(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED) { "microphone permission not granted" }
+                check(micAllowed) { "open the app to start the sound card modem" }
+                val modem = UsbAudioModem(this, sharedPtt(s))
+                usbModem = modem
+                modem.start()
+                patmobile.Patmobile.startSoundcardTNC(
+                    pm, modem.inRate.toLong(), modem.outRate.toLong(), modem,
+                    s.paclen.toLong(), 4L,
+                    (if (s.txDelayMs > 0) s.txDelayMs else 300).toLong(), s.txLevelPct.toLong()
+                )
+                patmobile.Patmobile.configurePacket(dataDir, pm)
+                PatState.packetStatus = "Sound card modem: ${modem.description}"
+            } catch (e: Exception) {
+                usbModem?.stop(); usbModem = null
+                if (!s.pttEnabled) { activePtt?.close(); activePtt = null }
+                PatState.packetStatus = "Failed: ${e.message}"
+                Log.e(TAG, "sound card modem", e)
+            }
             RadioSettings.PacketMode.OFF -> PatState.packetStatus = "Off"
             RadioSettings.PacketMode.BLUETOOTH, RadioSettings.PacketMode.NETWORK -> try {
                 val bt = s.packetMode == RadioSettings.PacketMode.BLUETOOTH
@@ -128,20 +161,18 @@ class PatService : Service() {
 
         var pttOk = false
         if (s.pttEnabled) {
-            val ptt = Cm108Ptt(this, s.cm108Gpio)
             try {
-                ptt.open()
+                val ptt = sharedPtt(s)
                 patmobile.Patmobile.startRigctl(
                     patmobile.Patmobile.DefaultRigctlAddr, ptt, s.pttWatchdogSec.toLong(),
                     object : patmobile.PttListener {
                         override fun onPtt(on: Boolean) { PatState.transmitting = on }
                     }
                 )
-                activePtt = ptt
                 pttOk = true
                 PatState.pttStatus = "CM108 GPIO${s.cm108Gpio} ready"
             } catch (e: Exception) {
-                ptt.close()
+                if (usbModem == null) { activePtt?.close(); activePtt = null } // keep it if the modem uses it
                 PatState.pttStatus = "Failed: ${e.message}"
                 Log.e(TAG, "CM108 PTT", e)
             }
@@ -155,7 +186,8 @@ class PatService : Service() {
 
     private fun stopRadio() {
         btBridge?.stop(); btBridge = null
-        patmobile.Patmobile.stopPacketTNC()
+        patmobile.Patmobile.stopPacketTNC()    // no new bursts after this
+        usbModem?.stop(); usbModem = null      // ends any burst in progress, unkeys
         patmobile.Patmobile.stopRigctl()       // forces PTT off through the driver
         activePtt?.close(); activePtt = null   // and once more directly, to be safe
         PatState.transmitting = false
@@ -185,15 +217,31 @@ class PatService : Service() {
             this, 1, Intent(this, PatService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.sym_action_email)
+            .setSmallIcon(R.drawable.ic_stat_pat)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.notif_running))
             .setContentIntent(open)
             .addAction(0, getString(R.string.notif_stop), stop)
             .setOngoing(true)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
-        ServiceCompat.startForeground(this, NOTIF_ID, n, type)
+        val base = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        // The sound card modem records audio, which in the background needs
+        // the microphone service type. Android only grants it while the app
+        // is visible; if refused (e.g. a sticky restart), run without it.
+        val wantsMic = Build.VERSION.SDK_INT >= 30 &&
+            RadioSettings(this).packetMode == RadioSettings.PacketMode.SOUNDCARD &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        micAllowed = true
+        if (wantsMic) {
+            try {
+                ServiceCompat.startForeground(this, NOTIF_ID, n, base or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                return
+            } catch (e: SecurityException) {
+                Log.w(TAG, "microphone service type refused", e)
+                micAllowed = false
+            }
+        }
+        ServiceCompat.startForeground(this, NOTIF_ID, n, base)
     }
 
     companion object {

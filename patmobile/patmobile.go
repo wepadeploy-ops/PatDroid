@@ -12,6 +12,7 @@ package patmobile
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +28,8 @@ import (
 	"github.com/la5nta/pat/app"
 	"github.com/la5nta/pat/cfg"
 	"github.com/la5nta/pat/cli"
+	"github.com/la5nta/wl2k-go/fbb"
+	"github.com/la5nta/wl2k-go/mailbox"
 )
 
 // Listener receives callbacks from Pat. Implemented in Kotlin.
@@ -203,6 +207,137 @@ func AbortConnection(dirty bool) bool {
 		return false
 	}
 	return a.AbortActiveConnection(dirty)
+}
+
+// QueueMessage puts a private Winlink message in Pat's outbox, the same as
+// composing it in the web UI; it goes out on the next connect. to may hold
+// several addresses separated by commas or spaces (callsigns or internet
+// email addresses). Returns the message ID.
+func QueueMessage(to, subject, body string) (string, error) {
+	mu.Lock()
+	a := current
+	mu.Unlock()
+	if a == nil {
+		return "", errors.New("Pat is not running")
+	}
+	msg := fbb.NewMessage(fbb.Private, a.Options().MyCall)
+	msg.AddTo(strings.FieldsFunc(to, app.SplitFunc)...)
+	msg.SetSubject(subject)
+	if err := msg.SetBody(body); err != nil {
+		return "", err
+	}
+	msg.SetDate(time.Now())
+	if err := msg.Validate(); err != nil {
+		return "", err
+	}
+	if err := a.Mailbox().AddOut(msg); err != nil {
+		return "", err
+	}
+	logLine(fmt.Sprintf("Queued message %s to %s: %s", msg.MID(), to, subject))
+	return msg.MID(), nil
+}
+
+// MessageFolder reports where a message is in Pat's mailbox: "out" (waiting
+// for a connection), "sent" or "archive" (delivered to Winlink), "" (not
+// found, e.g. deleted) or "unknown" (Pat is not running).
+func MessageFolder(mid string) string {
+	mu.Lock()
+	a := current
+	mu.Unlock()
+	if a == nil {
+		return "unknown"
+	}
+	if mid == "" || strings.ContainsAny(mid, `/\.`) {
+		return ""
+	}
+	for _, f := range []string{"out", "sent", "archive"} {
+		if _, err := os.Stat(filepath.Join(a.Mailbox().MBoxPath, f, mid+".b2f")); err == nil {
+			return f
+		}
+	}
+	return ""
+}
+
+// InboxSince lists, as a JSON array, the messages in Pat's inbox whose file
+// was written at or after sinceMs (Unix milliseconds): mid, from (the
+// address without its protocol), proto ("SMTP" for internet email, "" for a
+// Winlink station), subject, body, date and received (Unix ms). At most 200,
+// bodies cut to 16 KB. The app uses it to find replies to emergency messages.
+func InboxSince(sinceMs int64) (string, error) {
+	mu.Lock()
+	a := current
+	mu.Unlock()
+	if a == nil {
+		return "", errors.New("Pat is not running")
+	}
+	type item struct {
+		MID      string `json:"mid"`
+		From     string `json:"from"`
+		Proto    string `json:"proto"`
+		Subject  string `json:"subject"`
+		Body     string `json:"body"`
+		Date     int64  `json:"date"`
+		Received int64  `json:"received"`
+	}
+	dir := filepath.Join(a.Mailbox().MBoxPath, mailbox.DIR_INBOX)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "[]", nil
+		}
+		return "", err
+	}
+	out := []item{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".b2f") {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil || fi.ModTime().UnixMilli() < sinceMs {
+			continue
+		}
+		msg, err := mailbox.OpenMessage(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		body, _ := msg.Body()
+		if len(body) > 16<<10 {
+			body = body[:16<<10]
+		}
+		from := msg.From()
+		out = append(out, item{
+			MID: msg.MID(), From: from.Addr, Proto: from.Proto, Subject: msg.Subject(), Body: body,
+			Date: msg.Date().UnixMilli(), Received: fi.ModTime().UnixMilli(),
+		})
+		if len(out) >= 200 {
+			break
+		}
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
+}
+
+// UpdateForms downloads the latest Winlink standard form templates (the
+// same as "pat templates update" or the web UI's Update Forms button)
+// into Pat's forms directory. Blocks; call it off the main thread.
+// Returns a short message for the user.
+func UpdateForms(timeoutMs int) (string, error) {
+	mu.Lock()
+	a := current
+	mu.Unlock()
+	if a == nil {
+		return "", errors.New("Pat is not running")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+	r, err := a.FormsManager().UpdateFormTemplates(ctx)
+	if err != nil {
+		return "", fmt.Errorf("forms download failed: %w", err)
+	}
+	if r.Action == "none" {
+		return "Winlink forms are already up to date (" + r.NewestVersion + ")", nil
+	}
+	return "Downloaded Winlink forms " + r.NewestVersion, nil
 }
 
 // ---- internals ----------------------------------------------------------

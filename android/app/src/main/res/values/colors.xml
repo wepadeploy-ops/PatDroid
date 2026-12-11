@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App icon (option A, "Signal mail"): dark grey field, amber waves, white envelope. -->
+    <color name="ic_launcher_background">#2B2E33</color>
+</resources>

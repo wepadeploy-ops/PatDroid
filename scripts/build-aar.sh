@@ -18,7 +18,9 @@ go install golang.org/x/mobile/cmd/gobind@latest
 export PATH="$(go env GOPATH)/bin:$PATH"
 
 cd patmobile
-go get golang.org/x/mobile/bind
+# A tool directive keeps x/mobile in go.mod through `go mod tidy`; current
+# gomobile refuses to bind without it (https://go.dev/issue/77183).
+go get -tool golang.org/x/mobile/cmd/gobind
 go mod tidy
 gomobile init
 

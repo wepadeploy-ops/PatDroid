@@ -1,0 +1,372 @@
+/*
+ * Modern light/dark skin for Pat's web UI (Bootstrap 3), injected by the
+ * Android app. Pat itself is not modified. Every rule is scoped under
+ * html[data-pat-theme] so nothing applies until the script sets it.
+ */
+html[data-pat-theme="light"] {
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #f0f3f8;
+  --fg: #111827;
+  --muted: #6b7280;
+  --border: #e3e7ee;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+  --accent-soft: #e6eefe;
+  --input: #ffffff;
+  --hover: #eef2f8;
+  --danger: #dc2626;
+  --success: #16a34a;
+  --warning: #d97706;
+  --info: #0284c7;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 14px rgba(16, 24, 40, .06);
+  --console-bg: #1f2430;
+  --console-fg: #e6e9ef;
+  color-scheme: light;
+}
+html[data-pat-theme="dark"] {
+  --bg: #0f1115;
+  --surface: #171a21;
+  --surface-2: #1e222b;
+  --fg: #e6e8ec;
+  --muted: #9aa3b2;
+  --border: #2a2f3a;
+  --accent: #5b9dff;
+  --accent-fg: #0b1220;
+  --accent-soft: #1b2a44;
+  --input: #11141a;
+  --hover: #222733;
+  --danger: #f87171;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --info: #38bdf8;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
+  --console-bg: #0b0d11;
+  --console-fg: #cfd6e2;
+  color-scheme: dark;
+}
+
+/* ---- Base ----------------------------------------------------------- */
+html[data-pat-theme] body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "Roboto", "Segoe UI", sans-serif;
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-pat-theme] body,
+html[data-pat-theme] .navbar,
+html[data-pat-theme] .panel,
+html[data-pat-theme] .modal-content,
+html[data-pat-theme] .form-control,
+html[data-pat-theme] .btn {
+  transition: background-color .2s ease, color .2s ease, border-color .2s ease;
+}
+html[data-pat-theme] a { color: var(--accent); }
+html[data-pat-theme] .text-muted,
+html[data-pat-theme] .help-block,
+html[data-pat-theme] small { color: var(--muted); }
+html[data-pat-theme] .text-danger { color: var(--danger); }
+html[data-pat-theme] hr { border-top-color: var(--border); }
+html[data-pat-theme] h1, html[data-pat-theme] h2, html[data-pat-theme] h3,
+html[data-pat-theme] h4, html[data-pat-theme] h5 { color: var(--fg); font-weight: 600; letter-spacing: -.01em; }
+
+/* ---- Navbar ------------------------------------------------------------ */
+html[data-pat-theme] .navbar-default {
+  background: var(--surface);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+html[data-pat-theme] .navbar-default .navbar-brand,
+html[data-pat-theme] .navbar-default .navbar-brand:hover,
+html[data-pat-theme] .navbar-default .navbar-brand:focus {
+  color: var(--fg);
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+html[data-pat-theme] .navbar-default .navbar-text,
+html[data-pat-theme] .navbar-default .navbar-link,
+html[data-pat-theme] .status-text { color: var(--muted); font-style: normal; }
+html[data-pat-theme] .navbar-default .navbar-nav > li > a {
+  color: var(--fg);
+  border-radius: 999px;
+  margin: 4px 2px;
+  padding: 8px 14px;
+}
+html[data-pat-theme] .navbar-default .navbar-nav > li > a:hover,
+html[data-pat-theme] .navbar-default .navbar-nav > li > a:focus {
+  background: var(--hover);
+  color: var(--fg);
+}
+html[data-pat-theme] .navbar-default .navbar-nav > .active > a,
+html[data-pat-theme] .navbar-default .navbar-nav > .active > a:hover,
+html[data-pat-theme] .navbar-default .navbar-nav > .active > a:focus,
+html[data-pat-theme] .navbar-default .navbar-nav > .open > a,
+html[data-pat-theme] .navbar-default .navbar-nav > .open > a:hover,
+html[data-pat-theme] .navbar-default .navbar-nav > .open > a:focus {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+html[data-pat-theme] .navbar-default .navbar-collapse { border-color: var(--border); box-shadow: none; }
+html[data-pat-theme] .navbar-default .navbar-toggle {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+html[data-pat-theme] .navbar-default .navbar-toggle:hover,
+html[data-pat-theme] .navbar-default .navbar-toggle:focus { background: var(--hover); }
+html[data-pat-theme] .navbar-default .navbar-toggle .icon-bar { background: var(--fg); }
+html[data-pat-theme] .btn.status-light {
+  width: 12px; height: 12px; padding: 0; border-radius: 50%;
+  border: 0; vertical-align: middle; margin-top: -3px;
+  box-shadow: 0 0 0 3px var(--surface-2);
+}
+@media (max-width: 767px) {
+  html[data-pat-theme] .navbar-default .navbar-nav .open .dropdown-menu > li > a { color: var(--fg); }
+  html[data-pat-theme] .navbar-default .navbar-nav .open .dropdown-menu > li > a:hover { background: var(--hover); }
+  html[data-pat-theme] .navbar-default .navbar-nav .open .dropdown-menu .dropdown-header { color: var(--muted); }
+}
+
+/* Theme switch button injected into the navbar */
+#pat-theme-toggle {
+  float: right;
+  width: 40px; height: 40px;
+  margin: 8px 6px 8px 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg);
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+#pat-theme-toggle:active { transform: scale(.94); }
+#pat-theme-toggle svg { width: 20px; height: 20px; }
+
+/* ---- Dropdowns, popovers ----------------------------------------------------- */
+html[data-pat-theme] .dropdown-menu {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 6px;
+}
+html[data-pat-theme] .dropdown-menu > li > a {
+  color: var(--fg);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+html[data-pat-theme] .dropdown-menu > li > a:hover,
+html[data-pat-theme] .dropdown-menu > li > a:focus,
+html[data-pat-theme] .dropdown-menu > .active > a,
+html[data-pat-theme] .dropdown-menu > .active > a:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+html[data-pat-theme] .dropdown-menu .divider { background: var(--border); margin: 6px 4px; }
+html[data-pat-theme] .dropdown-header { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
+html[data-pat-theme] .popover {
+  background: var(--surface); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+}
+html[data-pat-theme] .popover-title { background: var(--surface-2); border-color: var(--border); }
+html[data-pat-theme] .popover.bottom > .arrow:after { border-bottom-color: var(--surface); }
+html[data-pat-theme] .popover.top > .arrow:after { border-top-color: var(--surface); }
+
+/* ---- Panels & mailbox table -------------------------------------------------- */
+html[data-pat-theme] .panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+html[data-pat-theme] .panel > .panel-heading {
+  background: var(--surface-2);
+  color: var(--fg);
+  border-color: var(--border);
+  font-weight: 600;
+}
+html[data-pat-theme] .panel-success > .panel-heading { color: var(--success); }
+html[data-pat-theme] .panel-danger > .panel-heading { color: var(--danger); }
+html[data-pat-theme] .panel-info > .panel-heading { color: var(--info); }
+html[data-pat-theme] .panel-warning > .panel-heading { color: var(--warning); }
+html[data-pat-theme] .panel-footer { background: var(--surface-2); border-color: var(--border); }
+
+html[data-pat-theme] .table { color: var(--fg); background: transparent; }
+html[data-pat-theme] .table > thead > tr > th {
+  color: var(--muted);
+  font-size: 12px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .05em;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  padding: 12px 10px;
+}
+html[data-pat-theme] .table > tbody > tr > td,
+html[data-pat-theme] .table > tbody > tr > th {
+  border-top: 1px solid var(--border);
+  padding: 12px 10px;
+  vertical-align: middle;
+}
+/* Bootstrap paints Pat's message rows (tr.active) and stripes grey. */
+html[data-pat-theme] .table > tbody > tr.active > td,
+html[data-pat-theme] .table > tbody > tr.active > th,
+html[data-pat-theme] .table-striped > tbody > tr:nth-of-type(odd) { background: transparent; }
+html[data-pat-theme] .table-hover > tbody > tr:hover > td,
+html[data-pat-theme] .table-hover > tbody > tr.active:hover > td { background: var(--hover); }
+html[data-pat-theme] #folder tr.strong > td { font-weight: 700; }
+html[data-pat-theme] #folder tr.strong > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+html[data-pat-theme] .sorted { color: var(--accent); }
+html[data-pat-theme] .rms-table-container thead th { background: var(--surface-2); }
+html[data-pat-theme] .table > tbody > tr.info > td { background: var(--accent-soft); }
+
+/* ---- Modals ------------------------------------------------------------------ */
+html[data-pat-theme] .modal-backdrop.in { opacity: .55; }
+html[data-pat-theme] .modal-content {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
+  overflow: hidden;
+}
+html[data-pat-theme] .modal-header,
+html[data-pat-theme] .modal-footer { border-color: var(--border); }
+html[data-pat-theme] .primary.modal-header {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+html[data-pat-theme] .primary.modal-header .modal-title,
+html[data-pat-theme] .primary.modal-header .close { color: var(--accent-fg); }
+html[data-pat-theme] .primary.modal-footer { background: var(--surface-2); }
+html[data-pat-theme] .close { color: var(--fg); text-shadow: none; opacity: .6; }
+html[data-pat-theme] .close:hover { color: var(--fg); opacity: 1; }
+html[data-pat-theme] .msgbody, html[data-pat-theme] #body { color: var(--fg); }
+html[data-pat-theme] .msgbody blockquote { color: var(--muted); border-left-color: var(--border); }
+html[data-pat-theme] .attachment-preview,
+html[data-pat-theme] .btn-file input[type='file'] { background: var(--surface-2); }
+html[data-pat-theme] .well { background: var(--surface-2); border-color: var(--border); box-shadow: none; border-radius: 14px; }
+
+/* ---- Forms ------------------------------------------------------------------- */
+html[data-pat-theme] .form-control,
+html[data-pat-theme] .tokenfield.form-control {
+  background: var(--input);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  height: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+html[data-pat-theme] textarea.form-control { min-height: 120px; }
+html[data-pat-theme] .form-control:focus,
+html[data-pat-theme] .tokenfield.form-control.focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 0;
+}
+html[data-pat-theme] .form-control::placeholder { color: var(--muted); }
+html[data-pat-theme] .form-control[disabled],
+html[data-pat-theme] .form-control[readonly] { background: var(--surface-2); color: var(--muted); }
+html[data-pat-theme] .input-group-addon {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-color: var(--border);
+}
+html[data-pat-theme] .input-group .form-control:first-child,
+html[data-pat-theme] .input-group-addon:first-child { border-radius: 10px 0 0 10px; }
+html[data-pat-theme] .input-group .form-control:last-child,
+html[data-pat-theme] .input-group-addon:last-child { border-radius: 0 10px 10px 0; }
+html[data-pat-theme] .input-group .form-control:not(:first-child):not(:last-child) { border-radius: 0; }
+html[data-pat-theme] .tokenfield .token {
+  background: var(--accent-soft); color: var(--fg);
+  border: 0; border-radius: 999px; padding: 0 4px 0 10px;
+}
+html[data-pat-theme] .tokenfield .token .close { color: var(--fg); }
+html[data-pat-theme] .tokenfield .token-input { background: transparent; color: var(--fg); }
+html[data-pat-theme] .control-label, html[data-pat-theme] label { color: var(--fg); font-weight: 600; }
+html[data-pat-theme] select.form-control option { background: var(--surface); color: var(--fg); }
+
+/* ---- Buttons ------------------------------------------------------------------ */
+html[data-pat-theme] .btn {
+  border-radius: 10px;
+  font-weight: 600;
+  padding: 8px 16px;
+  box-shadow: none;
+  text-shadow: none;
+}
+html[data-pat-theme] .btn-sm, html[data-pat-theme] .btn-xs { padding: 5px 10px; border-radius: 8px; }
+html[data-pat-theme] .btn-default,
+html[data-pat-theme] .bootstrap-select > .btn-default {
+  background: var(--surface-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+html[data-pat-theme] .btn-default:hover,
+html[data-pat-theme] .btn-default:focus,
+html[data-pat-theme] .btn-default:active,
+html[data-pat-theme] .btn-default.active,
+html[data-pat-theme] .open > .dropdown-toggle.btn-default {
+  background: var(--hover);
+  color: var(--fg);
+  border-color: var(--border);
+}
+html[data-pat-theme] .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+html[data-pat-theme] .btn-primary:hover,
+html[data-pat-theme] .btn-primary:focus,
+html[data-pat-theme] .btn-primary:active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  filter: brightness(1.08);
+}
+html[data-pat-theme] .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+html[data-pat-theme] .btn-success { background: var(--success); border-color: var(--success); color: #fff; }
+html[data-pat-theme] .btn-warning { background: var(--warning); border-color: var(--warning); color: #fff; }
+html[data-pat-theme] .btn-info { background: var(--info); border-color: var(--info); color: #fff; }
+html[data-pat-theme] .modal-header .btn-group button { color: var(--accent-fg); }
+html[data-pat-theme] .bootstrap-select .dropdown-menu li a span.text { color: var(--fg); }
+html[data-pat-theme] .bootstrap-select .bs-searchbox .form-control { min-height: 34px; }
+
+/* ---- Alerts, progress, labels ----------------------------------------------------- */
+html[data-pat-theme] .alert { border-radius: 12px; border: 1px solid var(--border); }
+html[data-pat-theme] .alert-danger { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--fg); }
+html[data-pat-theme] .alert-warning { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); color: var(--fg); }
+html[data-pat-theme] .alert-info { background: color-mix(in srgb, var(--info) 14%, var(--surface)); color: var(--fg); }
+html[data-pat-theme] .alert-success { background: color-mix(in srgb, var(--success) 14%, var(--surface)); color: var(--fg); }
+html[data-pat-theme] .progress { background: var(--surface-2); border-radius: 999px; box-shadow: none; }
+html[data-pat-theme] .progress-bar { background: var(--accent); }
+html[data-pat-theme] .progress-text { color: var(--muted); }
+html[data-pat-theme] .label { border-radius: 999px; padding: .25em .7em; }
+html[data-pat-theme] .nav-tabs { border-color: var(--border); }
+html[data-pat-theme] .nav-tabs > li > a { color: var(--muted); border-radius: 10px 10px 0 0; }
+html[data-pat-theme] .nav-tabs > li.active > a,
+html[data-pat-theme] .nav-tabs > li.active > a:hover,
+html[data-pat-theme] .nav-tabs > li.active > a:focus {
+  background: var(--surface); color: var(--fg); border-color: var(--border) var(--border) transparent;
+}
+html[data-pat-theme] .list-group-item { background: var(--surface); border-color: var(--border); color: var(--fg); }
+html[data-pat-theme] .pagination > li > a { background: var(--surface); border-color: var(--border); color: var(--accent); }
+
+/* ---- Log console --------------------------------------------------------------- */
+html[data-pat-theme] .footer { background: transparent; }
+html[data-pat-theme] #console {
+  background: var(--console-bg);
+  color: var(--console-fg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-family: ui-monospace, "Roboto Mono", "Droid Sans Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---- Config page --------------------------------------------------------------- */
+html[data-pat-theme] fieldset legend { color: var(--fg); border-color: var(--border); }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +12,7 @@ import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,16 +20,22 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.google.android.material.appbar.MaterialToolbar
+import kotlin.concurrent.thread
 
 /** Hosts Pat's own web UI in a WebView once the service reports RUNNING. */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
+    private lateinit var toolbar: MaterialToolbar
     private lateinit var overlay: LinearLayout
     private lateinit var statusText: TextView
     private var loaded = false
@@ -36,6 +44,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        PatTheme.applyNightMode(this) // before super: native screens start in the right theme
         super.onCreate(savedInstanceState)
 
         if (!patmobile.Patmobile.hasCallsign(filesDir.absolutePath)) {
@@ -43,13 +52,15 @@ class MainActivity : AppCompatActivity() {
             finish(); return
         }
 
-        val toolbar = MaterialToolbar(this).apply { title = getString(R.string.app_name) }
+        toolbar = MaterialToolbar(this).apply { title = getString(R.string.app_name) }
         setSupportActionBar(toolbar)
 
         web = WebView(this).apply {
             settings.javaScriptEnabled = true      // Pat's UI is a JS app
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
+            // Theme bridge for the injected script (current theme, and the page's switch).
+            addJavascriptInterface(ThemeBridge(), "PatAndroidTheme")
             webViewClient = object : WebViewClient() {
                 // Keep Pat pages in the WebView; open external links in the browser.
                 override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
@@ -57,7 +68,16 @@ class MainActivity : AppCompatActivity() {
                     if (host == "127.0.0.1" || host == "localhost") return false
                     startActivity(Intent(Intent.ACTION_VIEW, req.url)); return true
                 }
+                // Fallback for WebViews without document-start scripts (the
+                // script ignores a second run).
+                override fun onPageCommitVisible(v: WebView, url: String) = injectTheme(v)
+                override fun onPageFinished(v: WebView, url: String) = injectTheme(v)
             }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            // Runs before Pat's page paints: no flash of the old light theme.
+            WebViewCompat.addDocumentStartJavaScript(web, PatTheme.script(this), setOf(PatState.ORIGIN))
+            docStartScript = true
         }
         statusText = TextView(this).apply { text = getString(R.string.starting); setPadding(48, 24, 48, 0) }
         overlay = LinearLayout(this).apply {
@@ -67,9 +87,10 @@ class MainActivity : AppCompatActivity() {
             addView(statusText)
         }
         val content = FrameLayout(this).apply {
-            addView(web); addView(overlay)
+            // Qualified: inside apply, bare `overlay` is View.getOverlay().
+            addView(web); addView(this@MainActivity.overlay)
         }
-        setContentView(LinearLayout(this).apply {
+        setFullScreenContent(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(toolbar)
             addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -81,8 +102,70 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        applyNativeTheme()
         requestNotificationPermission()
         PatService.start(this)
+    }
+
+    // ---- theme -------------------------------------------------------------------
+
+    private var docStartScript = false
+
+    private fun injectTheme(v: WebView) {
+        if (!docStartScript && v.url?.startsWith(PatState.ORIGIN) == true) {
+            v.evaluateJavascript(PatTheme.script(this), null)
+        }
+    }
+
+    /** Colors the native chrome to match the page theme. */
+    private fun applyNativeTheme() {
+        val p = PatTheme.palette(this)
+        toolbar.setBackgroundColor(p.surface)
+        toolbar.setTitleTextColor(p.fg)
+        toolbar.overflowIcon?.setTint(p.fg)
+        window.decorView.setBackgroundColor(p.surface) // the band beside the camera cutout
+        web.setBackgroundColor(p.bg)                   // no white flash between pages
+        overlay.setBackgroundColor(p.bg)
+        statusText.setTextColor(p.fg)
+    }
+
+    /** Applies the saved theme to native screens and the open page. */
+    private fun applyTheme() {
+        applyNativeTheme()
+        val t = if (PatTheme.isDark(this)) "dark" else "light"
+        web.evaluateJavascript("window.__patTheme && window.__patTheme.set('$t')", null)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // uiMode is handled here (no activity restart, the page stays loaded):
+        // the system dark mode or our own night mode changed.
+        if (::web.isInitialized) applyTheme()
+    }
+
+    private fun chooseTheme() {
+        val modes = PatTheme.Mode.entries
+        AlertDialog.Builder(this)
+            .setTitle("Theme")
+            .setSingleChoiceItems(modes.map { it.label }.toTypedArray(), modes.indexOf(PatTheme.mode(this))) { d, i ->
+                PatTheme.setMode(this, modes[i])
+                applyTheme()
+                d.dismiss()
+            }
+            .show()
+    }
+
+    /** Called by the injected script (on a WebView thread). */
+    private inner class ThemeBridge {
+        @JavascriptInterface
+        fun current(): String = if (PatTheme.isDark(this@MainActivity)) "dark" else "light"
+
+        /** The page's sun/moon switch was tapped. */
+        @JavascriptInterface
+        fun set(theme: String) = runOnUiThread {
+            PatTheme.setMode(this@MainActivity, if (theme == "dark") PatTheme.Mode.DARK else PatTheme.Mode.LIGHT)
+            applyNativeTheme()
+        }
     }
 
     override fun onStart() { super.onStart(); if (::web.isInitialized) PatState.observe(observer) }
@@ -109,6 +192,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 1, 0, "Station setup")
         menu.add(0, 5, 0, "Radio: packet TNC & PTT")
+        menu.add(0, 6, 0, "Download Winlink forms")
+        menu.add(0, 7, 0, "Theme: light / dark")
+        menu.add(0, 8, 0, "Emergency messages")
         menu.add(0, 2, 1, "Reload")
         menu.add(0, 3, 2, "Abort connection")
         menu.add(0, 4, 3, "Stop Pat & exit")
@@ -119,12 +205,34 @@ class MainActivity : AppCompatActivity() {
         when (item.itemId) {
             1 -> startActivity(Intent(this, SetupActivity::class.java))
             5 -> startActivity(Intent(this, RadioSettingsActivity::class.java))
+            6 -> downloadForms()
+            7 -> chooseTheme()
+            8 -> startActivity(Intent(this, EmsActivity::class.java))
             2 -> web.reload()
             3 -> patmobile.Patmobile.abortConnection(false)
             4 -> { PatService.start(this, PatService.ACTION_STOP); finishAndRemoveTask() }
             else -> return super.onOptionsItemSelected(item)
         }
         return true
+    }
+
+    /** Fetches the latest Winlink standard templates/forms into Pat's forms folder. */
+    private fun downloadForms() {
+        if (!patmobile.Patmobile.isRunning()) {
+            Toast.makeText(this, "Pat is not running", Toast.LENGTH_SHORT).show(); return
+        }
+        Toast.makeText(this, "Downloading Winlink forms…", Toast.LENGTH_SHORT).show()
+        thread(name = "forms-update") {
+            val msg = try {
+                patmobile.Patmobile.updateForms(180_000)
+            } catch (e: Exception) {
+                e.message ?: "Forms download failed"
+            }
+            runOnUiThread {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                if (loaded) web.reload()
+            }
+        }
     }
 
     private fun requestNotificationPermission() {

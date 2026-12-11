@@ -30,9 +30,9 @@ class SetupActivity : AppCompatActivity() {
         }
         val save = Button(this).apply { text = "Save" }
 
-        setContentView(LinearLayout(this).apply {
+        setFullScreenContent(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 96, 48, 48)
+            setPadding(48, 48, 48, 48)
             addView(TextView(this@SetupActivity).apply {
                 text = "A licensed amateur radio callsign and a Winlink account are required. " +
                     "Nothing is transmitted until you start a connection in Pat."

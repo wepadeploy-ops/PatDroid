@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Pat Winlink</string>
+    <string name="app_name">Pat Droid</string>
     <string name="setup_title">Station setup</string>
     <string name="notif_channel">Pat server</string>
     <string name="notif_running">Winlink client running</string>

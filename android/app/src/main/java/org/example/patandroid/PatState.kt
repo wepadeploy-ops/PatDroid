@@ -5,8 +5,12 @@ import android.os.Looper
 
 /** App-wide Pat server state, observed by activities on the main thread. */
 object PatState {
-    const val HTTP_ADDR = "127.0.0.1:8080"
-    const val WEB_URL = "http://$HTTP_ADDR/"
+    // Not 8080: other apps (e.g. EasyAPRS) listen there, and the readiness
+    // probe would then mistake their server for Pat's. 28080 sits below the
+    // kernel's ephemeral range (32768+), so outgoing sockets never take it.
+    const val HTTP_ADDR = "127.0.0.1:28080"
+    const val ORIGIN = "http://$HTTP_ADDR"
+    const val WEB_URL = "$ORIGIN/"
 
     enum class Status { STOPPED, STARTING, RUNNING, FAILED }
 

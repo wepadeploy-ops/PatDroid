@@ -31,6 +31,7 @@ class RadioSettingsActivity : AppCompatActivity() {
 
     private lateinit var s: RadioSettings
     private lateinit var status: TextView
+    private lateinit var save: Button
     private val ui = Handler(Looper.getMainLooper())
     private var bonded: List<Pair<String, String>> = emptyList() // name, mac
 
@@ -43,17 +44,20 @@ class RadioSettingsActivity : AppCompatActivity() {
         val modeOff = RadioButton(this).apply { text = "Off"; id = View.generateViewId() }
         val modeBt = RadioButton(this).apply { text = "Bluetooth KISS TNC (e.g. Mobilinkd)"; id = View.generateViewId() }
         val modeNet = RadioButton(this).apply { text = "Network KISS TNC (e.g. Direwolf)"; id = View.generateViewId() }
-        val modes = RadioGroup(this).apply { addView(modeOff); addView(modeBt); addView(modeNet) }
+        val modeUsb = RadioButton(this).apply { text = "USB sound card: CM108 / AIOC (built-in 1200 baud modem, no TNC needed)"; id = View.generateViewId() }
+        val modes = RadioGroup(this).apply { addView(modeOff); addView(modeBt); addView(modeNet); addView(modeUsb) }
         modes.check(when (s.packetMode) {
             RadioSettings.PacketMode.OFF -> modeOff.id
             RadioSettings.PacketMode.BLUETOOTH -> modeBt.id
             RadioSettings.PacketMode.NETWORK -> modeNet.id
+            RadioSettings.PacketMode.SOUNDCARD -> modeUsb.id
         })
         val btSpinner = Spinner(this)
         val netAddr = edit("host:port", s.networkKiss)
         val paclen = edit("Paclen (bytes)", s.paclen.toString(), number = true)
         val baud = edit("On-air baud (1200 / 9600)", s.baud.toString(), number = true)
-        val txDelay = edit("KISS TXDELAY ms (0 = TNC default)", s.txDelayMs.toString(), number = true)
+        val txDelay = edit("TXDELAY ms (0 = TNC default; sound card: 300)", s.txDelayMs.toString(), number = true)
+        val txLevel = edit("Sound card TX audio level % (1-100)", s.txLevelPct.toString(), number = true)
 
         // ---- PTT ----------------------------------------------------------
         val ptt = CheckBox(this).apply {
@@ -67,15 +71,17 @@ class RadioSettingsActivity : AppCompatActivity() {
         val test = Button(this).apply { text = "Test PTT (key for 1 s)" }
 
         status = TextView(this).apply { setPadding(0, 24, 0, 24) }
-        val save = Button(this).apply { text = "Save & restart Pat" }
+        save = Button(this).apply { text = "Save & restart Pat" }
 
-        setContentView(ScrollView(this).apply {
+        setFullScreenContent(ScrollView(this).apply {
             addView(LinearLayout(this@RadioSettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(48, 48, 48, 48)
                 addView(header("Packet (AX.25)"))
                 addView(modes); addView(label("Bluetooth TNC (pair it in Android settings first)"))
                 addView(btSpinner); addView(netAddr); addView(paclen); addView(baud); addView(txDelay)
+                addView(label("Sound card modem: 1200 baud only. PTT uses the GPIO pin below. Set the radio's mic level with TX level and the phone's media volume; adjust RX so the level shows about 30-70% on a packet."))
+                addView(txLevel)
                 addView(header("PTT"))
                 addView(ptt); addView(gpio); addView(watchdog); addView(usbInfo); addView(grant); addView(test)
                 addView(status); addView(save)
@@ -97,6 +103,7 @@ class RadioSettingsActivity : AppCompatActivity() {
             s.packetMode = when (modes.checkedRadioButtonId) {
                 modeBt.id -> RadioSettings.PacketMode.BLUETOOTH
                 modeNet.id -> RadioSettings.PacketMode.NETWORK
+                modeUsb.id -> RadioSettings.PacketMode.SOUNDCARD
                 else -> RadioSettings.PacketMode.OFF
             }
             bonded.getOrNull(btSpinner.selectedItemPosition)?.let { (name, mac) -> s.btName = name; s.btAddress = mac }
@@ -104,6 +111,7 @@ class RadioSettingsActivity : AppCompatActivity() {
             s.paclen = paclen.intOr(128).coerceIn(32, 256)
             s.baud = baud.intOr(1200)
             s.txDelayMs = txDelay.intOr(0).coerceIn(0, 2550)
+            s.txLevelPct = txLevel.intOr(50)
             s.pttEnabled = ptt.isChecked
             s.cm108Gpio = gpio.intOr(3)
             s.pttWatchdogSec = watchdog.intOr(120)
@@ -113,6 +121,19 @@ class RadioSettingsActivity : AppCompatActivity() {
             }
             if (s.packetMode == RadioSettings.PacketMode.NETWORK && !s.networkKiss.contains(':')) {
                 toast("Network TNC must be host:port"); return@setOnClickListener
+            }
+            if (s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
+                if (!UsbAudioModem.soundCardPresent(this)) {
+                    toast("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
+                }
+                if (!Cm108Ptt(this, s.cm108Gpio).hasPermission()) {
+                    toast("Tap \"Grant USB access\" first: the modem keys PTT through the sound card"); return@setOnClickListener
+                }
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    // The modem listens to the radio through the sound card input.
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+                    return@setOnClickListener
+                }
             }
             if (s.pttEnabled && !Cm108Ptt(this, s.cm108Gpio).hasPermission()) {
                 toast("Grant USB access to the sound card first"); return@setOnClickListener
@@ -128,7 +149,9 @@ class RadioSettingsActivity : AppCompatActivity() {
     }
 
     private fun tick() {
-        status.text = "Packet: ${PatState.packetStatus}\nPTT: ${PatState.pttStatus}" +
+        val modem = patmobile.Patmobile.modemStatus()
+        status.text = "Packet: ${PatState.packetStatus}" + (if (modem.isNotEmpty()) "\n$modem" else "") +
+            "\nPTT: ${PatState.pttStatus}" +
             if (PatState.transmitting) "\n● TRANSMITTING" else ""
         ui.postDelayed({ if (!isFinishing) tick() }, 1000)
     }
@@ -152,7 +175,11 @@ class RadioSettingsActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
-        if (code == REQ_BT && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate()
+        val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        if (code == REQ_BT && granted) recreate()
+        if (code == REQ_MIC) {
+            if (granted) save.performClick() else toast("The sound card modem needs microphone access to hear the radio")
+        }
     }
 
     private fun refreshUsb(tv: TextView) {
@@ -194,5 +221,5 @@ class RadioSettingsActivity : AppCompatActivity() {
     private fun EditText.intOr(d: Int) = text.toString().trim().toIntOrNull() ?: d
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
 
-    companion object { private const val REQ_BT = 20 }
+    companion object { private const val REQ_BT = 20; private const val REQ_MIC = 21 }
 }

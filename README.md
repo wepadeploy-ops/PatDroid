@@ -2,7 +2,7 @@
 
 Runs [Pat](https://github.com/la5nta/pat), the Winlink client, inside an Android app.
 Pat's Go code is compiled with the Android NDK into `patmobile.aar` via `gomobile bind`.
-A foreground service hosts it, and Pat's own web UI is shown in a WebView on `127.0.0.1:8080`.
+A foreground service hosts it, and Pat's own web UI is shown in a WebView on `127.0.0.1:28080` (not 8080: other apps, e.g. EasyAPRS, listen there).
 
 ```
 pat-android/
@@ -85,7 +85,48 @@ Pat (ardop/varahf/varafm ptt_ctrl) ──hamlib tcp──▶ 127.0.0.1:4532 rigc
 - **Permission:** plugging the interface in offers to open Pat. Choosing "always" grants USB access permanently.
 - **Rigctl tests:** `rigctl/rigctl_test.go` runs Pat's own hamlib TCP client against the stand-in. It checks PTT, frequency, unkey when the client disconnects, the watchdog, and unkey on shutdown.
 
-**Important:** PTT only matters when the *audio* modem runs on the phone as well, using the same USB sound card. That is the on-device ARDOP work below. Until then, the PTT path is complete and testable with *Test PTT*, but nothing in the app sends audio yet. KISS TNCs key the radio themselves and don't need it.
+**Important:** PTT matters only when the *audio* modem also runs on the phone, using the same USB sound card. The built-in packet modem below works this way. ARDOP/VARA on the phone is still to come (Phase 4). KISS TNCs key the radio themselves and do not need it.
+
+## Packet over the CM108 sound card (no TNC)
+
+```
+Pat ──AGWPE──▶ ax25tnc ──KISS──▶ afsk modem ──PCM──▶ UsbAudioModem ⇄ USB sound card ⇄ radio
+                                                    └─ Cm108Ptt keys PTT around each burst
+```
+
+- **Modem:** `patmobile/afsk` is a 1200 baud Bell 202 modem using only the standard library. It has I/Q tone correlators with a separate AGC per tone, so FM twist does not bias it, and a DPLL for bit timing, like Direwolf. It also does HDLC, FCS, carrier detect and p-persistent CSMA. To `ax25tnc` it looks like a KISS TNC.
+- **Audio:** `UsbAudioModem.kt` records from the USB sound card with `AudioRecord` (UNPROCESSED or VOICE_RECOGNITION, so no AGC) and plays bursts with `AudioTrack`. It keys the CM108 GPIO for each burst and unkeys only after playback finishes.
+- **Permissions:** recording needs the microphone permission. The foreground service adds the `microphone` type, which Android only grants while the app is visible.
+- **Setup:** *Menu → Radio → USB sound card*. Grant USB access, set TX level, and save. The status line shows the RX level, frames heard and frames sent. Aim for an RX level of about 30-70% on a packet.
+- **Tested:** `afsk/modem_test.go` decodes 100% of frames at 8-48 kHz, and also with noise, pre- and de-emphasis twist, and 300 ppm clock drift. `afsk/e2e_test.go` runs Pat's own AGWPE client over two modems, in real time on a noisy audio channel. Skip it with `go test -short`.
+
+## Winlink forms
+
+*Menu → Download Winlink forms* fetches the latest standard templates into Pat's forms folder. It is the same as `pat templates update`, or the Update button in Pat's form catalog.
+
+## Light / dark theme
+
+Pat's web UI is restyled without changing Pat. The app injects `assets/pat-theme.css` and `pat-theme.js` into the WebView as a document-start script, so the page never flashes the old style.
+
+- Switch themes with the sun/moon button in Pat's navbar, or with *Menu → Theme* (Follow system, Light or Dark). The native screens use the same theme.
+- Winlink forms (`/api/…`) keep their own styling.
+
+## Emergency messages (EMS)
+
+This is EasyAPRS's Emergency Messaging Service, using Winlink instead of APRS.
+
+- **Public page:** while Pat runs and *Menu → Emergency messages → Public message page* is on, the phone serves `http://<phone>:8090/ems` on Wi-Fi and the hotspot. It is in English and Spanish. People without a licence can write an emergency or welfare message to an email address or a Winlink station.
+- **Approval:** each request waits for the operator, who gets a high-priority notification. When approved, it goes into Pat's outbox as a Winlink message from the operator's callsign, and it is sent on the next connect.
+- **Tracking:** the sender gets a 6-character code. The page shows the status: waiting, declined, approved (in the outbox), or sent to Winlink.
+- **Replies:** EasyAPRS doesn't have this. The subject of each approved message carries `[EMS <code>]`, and its footer asks the recipient to keep that tag when replying.
+  - While Pat runs, the app checks Pat's inbox every 20 s (`Patmobile.inboxSince`).
+  - A message counts as a reply when it names an approved request, in the subject tag or in the quoted footer, and comes from that request's recipient. The recipient is the same email address, or the same callsign with any SSID.
+  - The reply is shown on the public page under the request, with the quoted original trimmed off, and the operator gets a notification. The operator sees the whole message and can hide it from the page.
+  - Replies are shown only to someone with the request's secret 10-character key. The browser that submitted the request keeps it, and the "full code" `CODE-KEY` gives access on another device. The short code alone shows only the status.
+  - Winlink adds the addresses you send to into your whitelist, so internet email replies get through.
+- **Limits:** 3 requests per device per 10 minutes and 50 pending at most. Requests are kept for 7 days after the last activity (submission or last reply).
+- **Isolation:** the page's server (`EmsServer.kt`, NanoHTTPD) serves only `/ems`. Pat's own web UI stays on loopback.
+- **Code:** `Ems.kt` holds the queue and message format, with unit tests in `EmsTest.kt`. `Patmobile.queueMessage`, `messageFolder` and `inboxSince` connect it to Pat's mailbox.
 
 ## Next phases
 
@@ -93,7 +134,6 @@ Pat (ardop/varahf/varafm ptt_ctrl) ──hamlib tcp──▶ 127.0.0.1:4532 rigc
 - **Phase 4: ARDOP/VARA.**
   - (a) Remote modems over TCP on the LAN.
   - (b) ardopcf built with the NDK and Oboe/AAudio on the CM108 sound card. Its host-PTT requests go to Pat, and Pat keys the radio through the `android-ptt` rig above.
-- **Packet without a hardware TNC (optional).** A 1200-baud AFSK modem on the CM108 sound card, plugged into `ax25tnc` in place of KISS, with PTT from `Cm108Ptt`.
 
 ## Known gaps in this scaffold
 
