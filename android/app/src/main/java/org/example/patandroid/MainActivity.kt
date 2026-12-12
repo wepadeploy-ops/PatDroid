@@ -1,4 +1,4 @@
-package org.example.patandroid
+﻿package org.example.patandroid
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -52,7 +52,11 @@ class MainActivity : AppCompatActivity() {
             finish(); return
         }
 
-        toolbar = MaterialToolbar(this).apply { title = getString(R.string.app_name) }
+        toolbar = MaterialToolbar(this).apply {
+            title = getString(R.string.app_name)
+            logo = ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_toolbar_logo)
+            overflowIcon = ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_menu)?.mutate()
+        }
         setSupportActionBar(toolbar)
 
         web = WebView(this).apply {
@@ -189,16 +193,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // One menu for the app and Pat: the page's own hamburger menu is hidden
+    // (pat-mail.css), and the items it had that the page has no button for are here.
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 1, 0, "Station setup")
-        menu.add(0, 5, 0, "Radio: packet TNC & PTT")
-        menu.add(0, 6, 0, "Download Winlink forms")
-        menu.add(0, 7, 0, "Theme: light / dark")
-        menu.add(0, 8, 0, "Emergency messages")
-        menu.add(0, 2, 1, "Reload")
-        menu.add(0, 3, 2, "Abort connection")
-        menu.add(0, 4, 3, "Stop Pat & exit")
+        menu.add(PAT, 10, 0, "Connect…")
+        menu.add(PAT, 11, 1, "Position report…")
+        menu.add(0, 8, 2, "Emergency messages")
+        menu.add(0, 6, 3, "Download Winlink forms")
+        menu.add(0, 1, 4, "Station setup")
+        menu.add(0, 5, 5, "Radio: packet TNC & PTT")
+        menu.add(PAT, 12, 6, "Advanced Pat settings")
+        menu.add(0, 7, 7, "Theme: light / dark")
+        menu.add(0, 2, 8, "Reload")
+        menu.add(0, 3, 9, "Abort connection")
+        menu.add(PAT, 13, 10, "About Pat")
+        menu.add(0, 4, 11, "Stop Pat & exit")
         return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.setGroupVisible(PAT, loaded) // these need Pat's page
+        return super.onPrepareOptionsMenu(menu)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -208,12 +223,24 @@ class MainActivity : AppCompatActivity() {
             6 -> downloadForms()
             7 -> chooseTheme()
             8 -> startActivity(Intent(this, EmsActivity::class.java))
+            10 -> openPatDialog("#connectModal")
+            11 -> openPatDialog("#posModal")
+            12 -> web.loadUrl(PatState.ORIGIN + "/ui/config")
+            13 -> openPatDialog("#aboutModal")
             2 -> web.reload()
             3 -> patmobile.Patmobile.abortConnection(false)
             4 -> { PatService.start(this, PatService.ACTION_STOP); finishAndRemoveTask() }
             else -> return super.onOptionsItemSelected(item)
         }
         return true
+    }
+
+    /** Opens one of the mailbox page's dialogs through its (hidden) menu link. */
+    private fun openPatDialog(target: String) {
+        web.evaluateJavascript(
+            "(function(){var a=document.querySelector('.navbar a[data-target=\"$target\"]');" +
+                "if(a)a.click();else location.href='/ui';})()", null
+        )
     }
 
     /** Fetches the latest Winlink standard templates/forms into Pat's forms folder. */
@@ -242,6 +269,8 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
         }
     }
+
+    private companion object { const val PAT = 1 } // menu group: items that act on Pat's page
 
     @Suppress("unused")
     private fun openExternal(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

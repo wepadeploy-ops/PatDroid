@@ -1,0 +1,218 @@
+/*
+ * Email-app layout for Pat's web UI, in the style of Gmail and Outlook on a
+ * phone, injected by the Android app together with pat-theme.css (whose
+ * colour variables it uses). pat-mail.js builds the extra parts: folder
+ * chips, compose button, message rows, the log drawer and the reading
+ * toolbar. Rules apply only once that script has added html.pm.
+ */
+
+/* ---- Page frame ----------------------------------------------------------------- */
+html.pm[data-pat-theme] body { margin-bottom: 0; padding-bottom: calc(var(--pm-footer-h, 48px) + 88px); }
+html.pm[data-pat-theme] body > .container { padding-left: 12px; padding-right: 12px; }
+
+/* Icon buttons in the top bar (connect), matching the theme switch. */
+html.pm .pm-iconbtn {
+  float: right;
+  width: 40px; height: 40px;
+  margin: 8px 6px 8px 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg);
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+html.pm .pm-iconbtn:active { transform: scale(.94); }
+/* Pat's hamburger menu: its items are folder chips, buttons and the app's own menu. */
+html.pm .navbar-toggle, html.pm .navbar-collapse { display: none !important; }
+html.pm .pm-iconbtn svg { width: 20px; height: 20px; }
+
+/* ---- Folder chips under the top bar ------------------------------------------- */
+html.pm #pm-folders {
+  clear: both; /* below the floated callsign and buttons, not beside them */
+  display: flex; gap: 8px;
+  overflow-x: auto; scrollbar-width: none;
+  padding: 4px 12px 10px;
+}
+html.pm #pm-folders::-webkit-scrollbar { display: none; }
+html.pm .pm-chip {
+  flex: none;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 38px; padding: 0 14px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font: 600 14px/1 system-ui, -apple-system, "Roboto", sans-serif;
+  cursor: pointer;
+}
+html.pm .pm-chip svg { width: 18px; height: 18px; flex: none; }
+html.pm .pm-chip.pm-on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+html.pm .pm-count {
+  min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent); color: var(--accent-fg);
+  font-size: 12px; line-height: 20px; text-align: center;
+}
+html.pm .pm-count:empty { display: none; }
+
+/* ---- Message list ------------------------------------------------------------- */
+html.pm[data-pat-theme] #folder {
+  max-height: none;
+  overflow: visible;
+  border-radius: 16px;
+  margin-bottom: 0;
+}
+/* Rows as blocks, not a table: a table grows to fit its longest subject,
+   which would push the page wider than the phone. */
+html.pm[data-pat-theme] #folder > table,
+html.pm #folder > table > tbody,
+html.pm #folder > table > tbody > tr { display: block; width: 100%; }
+html.pm[data-pat-theme] #folder > table { font-size: inherit; margin: 0; }
+html.pm[data-pat-theme] #folder.table-responsive { overflow: hidden; border: 1px solid var(--border); }
+html.pm #folder thead { display: none; }
+html.pm[data-pat-theme] #folder tbody > tr > td { display: none; }
+html.pm[data-pat-theme] #folder tbody > tr > td.pm-cell {
+  display: block;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  box-shadow: none;
+  font-weight: 400;
+  cursor: pointer;
+}
+html.pm[data-pat-theme] #folder tbody > tr:first-child > td.pm-cell { border-top: 0; }
+html.pm .pm-item { display: flex; gap: 14px; align-items: flex-start; padding: 12px 16px; }
+html.pm .pm-avatar {
+  flex: none;
+  width: 40px; height: 40px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font: 600 15px/1 system-ui, -apple-system, "Roboto", sans-serif;
+  letter-spacing: .02em;
+}
+html.pm .pm-main { flex: 1; min-width: 0; }
+html.pm .pm-top { display: flex; align-items: baseline; gap: 10px; }
+html.pm .pm-from {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 15.5px; color: var(--fg);
+}
+html.pm .pm-date { flex: none; font-size: 12.5px; color: var(--muted); }
+html.pm .pm-subj {
+  margin-top: 2px;
+  display: flex; align-items: center; gap: 6px;
+  font-size: 14.5px; color: var(--muted);
+}
+html.pm .pm-subj span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+html.pm .pm-subj svg { width: 15px; height: 15px; flex: none; }
+html.pm .pm-tag {
+  flex: none;
+  font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--surface-2); color: var(--muted);
+}
+/* Unread: bold sender, subject and date, like Gmail. */
+html.pm #folder tr.strong .pm-from,
+html.pm #folder tr.strong .pm-subj { font-weight: 700; color: var(--fg); }
+html.pm #folder tr.strong .pm-date { font-weight: 700; color: var(--accent); }
+
+html.pm #pm-empty {
+  display: none;
+  padding: 56px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+html.pm #pm-empty svg { width: 48px; height: 48px; display: block; margin: 0 auto 12px; opacity: .6; }
+html.pm #folder.pm-isempty #pm-empty { display: block; }
+
+/* ---- Compose button (extended FAB) ---------------------------------------------- */
+html.pm #pm-compose {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--pm-footer-h, 48px) + 16px);
+  z-index: 1030;
+  height: 56px;
+  padding: 0 22px 0 18px;
+  display: flex; align-items: center; gap: 10px;
+  border: 0; border-radius: 18px;
+  background: var(--accent); color: var(--accent-fg);
+  font: 600 15px/1 system-ui, -apple-system, "Roboto", sans-serif;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+  cursor: pointer;
+}
+html.pm #pm-compose svg { width: 22px; height: 22px; }
+html.pm #pm-compose:active { transform: scale(.97); }
+body.modal-open #pm-compose { display: none; }
+
+/* ---- Log drawer at the bottom ----------------------------------------------------- */
+html.pm[data-pat-theme] .footer {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  width: auto; height: auto;
+  z-index: 1025;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 14px rgba(0, 0, 0, .08);
+}
+html.pm[data-pat-theme] .footer > .container { padding: 0; width: auto; }
+html.pm #pm-log-bar {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; height: 48px; padding: 0 16px;
+  border: 0; background: transparent; color: var(--muted);
+  font: 500 13px/1 system-ui, -apple-system, "Roboto", sans-serif;
+  text-align: left; cursor: pointer;
+}
+html.pm #pm-log-bar svg { width: 18px; height: 18px; flex: none; transition: transform .2s ease; }
+html.pm #pm-log-last {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html.pm .footer.pm-open #pm-log-bar .pm-chev { transform: rotate(180deg); }
+html.pm[data-pat-theme] .footer #console { display: none; }
+html.pm[data-pat-theme] .footer.pm-open #console {
+  display: block;
+  height: 38vh;
+  margin: 0 12px 12px;
+  line-height: 1.45;
+}
+
+/* ---- Reading and writing: full screen on a phone ---------------------------------- */
+html.pm .pm-actions { display: flex; gap: 4px; margin: 10px -6px -4px; flex-wrap: wrap; }
+html.pm .pm-act {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
+  min-width: 64px; padding: 6px 8px;
+  border: 0; border-radius: 12px;
+  background: transparent; color: var(--fg);
+  font: 500 12px/1 system-ui, -apple-system, "Roboto", sans-serif;
+  cursor: pointer;
+}
+html.pm .pm-act:hover, html.pm .pm-act:focus { background: var(--hover); outline: 0; }
+html.pm .pm-act svg { width: 22px; height: 22px; }
+html.pm .pm-act[hidden] { display: none; }
+
+html.pm[data-pat-theme] #message_view .primary.modal-header,
+html.pm[data-pat-theme] #composer .modal-header {
+  background: var(--surface);
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+}
+html.pm[data-pat-theme] #message_view .primary.modal-header .modal-title { color: var(--fg); font-size: 20px; line-height: 1.3; margin: 4px 0 8px; }
+html.pm[data-pat-theme] #message_view .primary.modal-header .close { color: var(--fg); }
+html.pm[data-pat-theme] #message_view .modal-header .btn-group button { color: var(--muted); }
+html.pm #message_view .modal-header .btn-group .dropdown-toggle { font-size: 0; padding: 2px 10px; }
+html.pm #message_view .modal-header .btn-group .dropdown-toggle::before { content: "\22EE"; font-size: 24px; line-height: 1; color: var(--fg); }
+html.pm #message_view .modal-header .btn-group .dropdown-toggle .caret { display: none; }
+html.pm[data-pat-theme] #message_view #headers { color: var(--muted); font-size: 13.5px; }
+html.pm[data-pat-theme] #message_view .msgbody { font-size: 15.5px; line-height: 1.55; }
+html.pm[data-pat-theme] #message_view .primary.modal-footer { background: var(--surface); }
+
+@media (max-width: 767px) {
+  html.pm #message_view .modal-dialog,
+  html.pm #composer .modal-dialog { margin: 0; width: 100%; min-height: 100%; }
+  html.pm[data-pat-theme] #message_view .modal-content,
+  html.pm[data-pat-theme] #composer .modal-content {
+    min-height: 100vh;
+    border: 0; border-radius: 0;
+    box-shadow: none;
+  }
+}

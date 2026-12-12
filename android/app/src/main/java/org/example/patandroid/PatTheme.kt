@@ -47,11 +47,15 @@ object PatTheme {
 
     @Volatile private var script: String? = null
 
-    /** pat-theme.js with pat-theme.css embedded, ready for the WebView. */
+    /**
+     * pat-theme.js with the stylesheets embedded, followed by pat-mail.js
+     * (the email-app layout), ready for the WebView.
+     */
     fun script(ctx: Context): String = script ?: run {
         val a = ctx.assets
-        val css = a.open("pat-theme.css").bufferedReader().use { it.readText() }
-        val js = a.open("pat-theme.js").bufferedReader().use { it.readText() }
-        js.replace("__CSS__", JSONObject.quote(css)).also { script = it }
+        fun read(name: String) = a.open(name).bufferedReader().use { it.readText() }
+        val css = read("pat-theme.css") + "\n" + read("pat-mail.css")
+        (read("pat-theme.js").replace("__CSS__", JSONObject.quote(css)) + "\n" + read("pat-mail.js"))
+            .also { script = it }
     }
 }
