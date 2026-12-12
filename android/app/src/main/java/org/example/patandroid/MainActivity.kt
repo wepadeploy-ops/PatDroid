@@ -102,7 +102,12 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                // Back first closes whatever is open on the page (a message, the
+                // composer, a dialog, the log or a menu), like in a mail app.
+                web.evaluateJavascript(CLOSE_TOP_JS) { r ->
+                    if (r == "\"closed\"") return@evaluateJavascript
+                    if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                }
             }
         })
 
@@ -170,6 +175,15 @@ class MainActivity : AppCompatActivity() {
             PatTheme.setMode(this@MainActivity, if (theme == "dark") PatTheme.Mode.DARK else PatTheme.Mode.LIGHT)
             applyNativeTheme()
         }
+    }
+
+    override fun onDestroy() {
+        // Free the page with the activity: otherwise each closed window leaves a live page behind.
+        if (::web.isInitialized) {
+            (web.parent as? android.view.ViewGroup)?.removeView(web)
+            web.destroy()
+        }
+        super.onDestroy()
     }
 
     override fun onStart() { super.onStart(); if (::web.isInitialized) PatState.observe(observer) }
@@ -270,7 +284,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private companion object { const val PAT = 1 } // menu group: items that act on Pat's page
+    private companion object {
+        const val PAT = 1 // menu group: items that act on Pat's page
+
+        /** Closes the topmost open thing on Pat's page; returns "closed" if there was one. */
+        const val CLOSE_TOP_JS = """(function(){
+            var m = document.querySelectorAll('.modal.in');
+            if (m.length) {
+                var x = m[m.length - 1].querySelector('[data-dismiss="modal"]');
+                if (x) { x.click(); return 'closed'; }
+            }
+            var dd = document.querySelector('.open > [data-toggle="dropdown"]');
+            if (dd) { dd.click(); return 'closed'; }
+            var log = document.querySelector('.footer.pm-open #pm-log-bar');
+            if (log) { log.click(); return 'closed'; }
+            return '';
+        })()"""
+    }
 
     @Suppress("unused")
     private fun openExternal(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

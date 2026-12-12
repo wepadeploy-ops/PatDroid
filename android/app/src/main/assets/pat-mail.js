@@ -67,7 +67,6 @@
     return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
   }
 
-  var $ = window.jQuery;
   var folder, table, chips = {}, inboxCount, current = 'in';
 
   function ready(fn) {
@@ -79,7 +78,6 @@
     folder = document.getElementById('folder');
     if (!folder) return; // not the mailbox page (e.g. settings)
     table = folder.querySelector('table');
-    $ = window.jQuery;
     document.documentElement.classList.add('pm');
     buildFolderChips();
     buildButtons();
@@ -304,8 +302,13 @@
     });
     headers.parentNode.insertBefore(bar, headers.nextSibling);
 
-    if (!$) return;
-    $(document).on('shown.bs.modal', '#message_view', function () {
+    // Pat's jQuery is not global, so watch for Bootstrap's "in" class instead of its events.
+    var open = false;
+    new MutationObserver(function () {
+      var now = view.classList.contains('in');
+      if (now === open) return;
+      open = now;
+      if (!now) return;
       // Pat hides Archive for messages that are already archived.
       var a = document.getElementById('archive_btn');
       archive.hidden = !a || (a.parentNode && a.parentNode.style.display === 'none') || a.style.display === 'none';
@@ -313,6 +316,6 @@
       var row = folder.querySelector('tbody tr.active');
       if (row) row.classList.remove('strong');
       setTimeout(refreshCount, 2500);
-    });
+    }).observe(view, { attributes: true, attributeFilter: ['class'] });
   }
 })();
