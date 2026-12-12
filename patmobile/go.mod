@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/adrg/xdg v0.5.3
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/la5nta/pat v0.0.0
 	github.com/la5nta/wl2k-go v1.0.2
 )
@@ -19,7 +20,6 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/gorilla/mux v1.8.1 // indirect
-	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
 	github.com/harenber/Pat-PTB v0.0.1-beta1 // indirect
 	github.com/harenber/ptc-go/v2 v2.2.4 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect

@@ -33,10 +33,14 @@
     if (!fromApp && bridge) {
       try { bridge.set(current()); } catch (e) { /* app side gone */ }
     }
+    if (!fromApp && !bridge) {
+      try { localStorage.setItem("pat-theme", current()); } catch (e) { /* private mode */ }
+    }
   }
 
   function initial() {
     try { if (bridge) return bridge.current(); } catch (e) { /* fall through */ }
+    try { var saved = localStorage.getItem("pat-theme"); if (saved) return saved; } catch (e) { /* private mode */ }
     return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 

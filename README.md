@@ -188,7 +188,7 @@ Manage Pat from a laptop or tablet: *Menu → Remote access (Wi-Fi)*, set a pass
 - **Password:** only a salted PBKDF2-SHA256 hash is stored. After 5 wrong passwords, that address waits 30 s, doubling up to 15 minutes.
 - **How:** `patmobile/remote.go` is a reverse proxy in front of Pat's loopback UI (`127.0.0.1:28080`), so Pat itself is unchanged and still not on the network. It keeps the browser's Host header, so Pat's live updates (WebSocket) pass Pat's same-origin check. `remote_test.go` covers login, lockout, session expiry, redirects and the WebSocket.
 - **Off by default.** Whoever signs in can read and send mail, change settings and key the radio, and the page is plain http. Use it only on networks you trust, such as your home Wi-Fi or the phone's hotspot.
-- Browsers get Pat's standard web UI (the phone app's mail layout is for the in-app view).
+- **Same look as the app:** the proxy adds the app's theme and mail layout (`pat-theme.js`, `pat-mail.js`) to Pat's pages, plus `pat-remote.js`. That script gives the browser a ☰ menu with the app menu's items (Connect, Position report, Advanced Pat settings, Theme, Reload, Abort connection, About Pat) and **Sign out**. The browser remembers its own light/dark choice. Winlink forms under `/api/` are left as Pat serves them.
 
 ## Next phases
 

@@ -42,7 +42,7 @@ func TestRemoteLoginAndProxy(t *testing.T) {
 	defer pat.Close()
 
 	hash, _ := RemoteHashPassword("correct horse")
-	h := newRemoteHandler(strings.TrimPrefix(pat.URL, "http://"), hash)
+	h := newRemoteHandler(strings.TrimPrefix(pat.URL, "http://"), hash, "")
 	clock := time.Now()
 	h.now = func() time.Time { return clock }
 	srv := httptest.NewServer(h)
@@ -107,7 +107,7 @@ func TestRemoteLoginAndProxy(t *testing.T) {
 
 func TestRemoteLoginNextIsLocal(t *testing.T) {
 	hash, _ := RemoteHashPassword("correct horse")
-	h := newRemoteHandler("127.0.0.1:1", hash)
+	h := newRemoteHandler("127.0.0.1:1", hash, "")
 	for _, next := range []string{"//evil.example/", "https://evil.example/", "/pat-remote/logout"} {
 		r := httptest.NewRequest(http.MethodPost, loginPath,
 			strings.NewReader(url.Values{"password": {"correct horse"}, "next": {next}}.Encode()))
@@ -132,7 +132,7 @@ func TestRemoteWebsocket(t *testing.T) {
 	}))
 	defer pat.Close()
 	hash, _ := RemoteHashPassword("correct horse")
-	srv := httptest.NewServer(newRemoteHandler(strings.TrimPrefix(pat.URL, "http://"), hash))
+	srv := httptest.NewServer(newRemoteHandler(strings.TrimPrefix(pat.URL, "http://"), hash, ""))
 	defer srv.Close()
 
 	jar, _ := cookiejar.New(nil)
@@ -153,5 +153,56 @@ func TestRemoteWebsocket(t *testing.T) {
 	var m map[string]string
 	if err := ws.ReadJSON(&m); err != nil || m["MyCall"] != "N0CALL" {
 		t.Fatalf("read: %v %v", m, err)
+	}
+}
+
+func TestRemoteInjectsScript(t *testing.T) {
+	pat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ui":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, `<!DOCTYPE html><html><HEAD lang="en"><title>P</title>`)
+		case "/api/form":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, `<html><head></head></html>`)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"head":"<head>"}`)
+		}
+	}))
+	defer pat.Close()
+
+	hash, _ := RemoteHashPassword("correct horse")
+	h := newRemoteHandler(strings.TrimPrefix(pat.URL, "http://"), hash, `var s = "</script>";`)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	if _, err := c.PostForm(srv.URL+loginPath, url.Values{"password": {"correct horse"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(p string) (string, *http.Response) {
+		resp, err := c.Get(srv.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return string(b), resp
+	}
+	body, resp := get("/ui")
+	want := `<!DOCTYPE html><html><HEAD lang="en"><script>var s = "<\/script>";</script><title>P</title>`
+	if body != want {
+		t.Fatalf("page:\n got %s\nwant %s", body, want)
+	}
+	if resp.ContentLength != int64(len(want)) {
+		t.Fatalf("content length %d, want %d", resp.ContentLength, len(want))
+	}
+	if body, _ := get("/api/form"); strings.Contains(body, "<script>") {
+		t.Fatalf("Winlink form changed: %s", body)
+	}
+	if body, _ := get("/api/mailbox/in"); body != `{"head":"<head>"}` {
+		t.Fatalf("JSON changed: %s", body)
 	}
 }

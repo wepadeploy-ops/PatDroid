@@ -58,4 +58,8 @@ object PatTheme {
         (read("pat-theme.js").replace("__CSS__", JSONObject.quote(css)) + "\n" + read("pat-mail.js"))
             .also { script = it }
     }
+
+    /** [script] plus pat-remote.js: the app's look and menu for Pat opened from a browser (Remote access). */
+    fun remoteScript(ctx: Context): String =
+        script(ctx) + "\n" + ctx.assets.open("pat-remote.js").bufferedReader().use { it.readText() }
 }

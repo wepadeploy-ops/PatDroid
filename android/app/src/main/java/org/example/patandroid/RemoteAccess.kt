@@ -31,7 +31,7 @@ object RemoteAccess {
         val hash = prefs(ctx).getString("hash", "").orEmpty()
         if (patRunning && enabled(ctx) && hash.isNotEmpty()) {
             error = try {
-                patmobile.Patmobile.startRemote("0.0.0.0:$PORT", PatState.HTTP_ADDR, hash); null
+                patmobile.Patmobile.startRemote("0.0.0.0:$PORT", PatState.HTTP_ADDR, hash, PatTheme.remoteScript(ctx)); null
             } catch (e: Exception) {
                 "Could not open port $PORT: ${e.message}"
             }

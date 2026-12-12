@@ -5,6 +5,7 @@ package patmobile
 // proxy in front of it that lets a browser in after a login.
 
 import (
+	"bytes"
 	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -75,8 +77,10 @@ func checkRemotePassword(hash, pw string) bool {
 
 // StartRemote serves Pat's web UI (at target, e.g. 127.0.0.1:28080) on addr
 // (e.g. 0.0.0.0:8091) to browsers that log in with the password behind
-// passwordHash. It replaces a running remote server.
-func StartRemote(addr, target, passwordHash string) error {
+// passwordHash. inject, if not empty, is JavaScript added to the head of
+// Pat's HTML pages (the app's theme and layout). It replaces a running
+// remote server.
+func StartRemote(addr, target, passwordHash, inject string) error {
 	if !strings.HasPrefix(passwordHash, "pbkdf2-sha256$") {
 		return errors.New("no password set")
 	}
@@ -85,7 +89,7 @@ func StartRemote(addr, target, passwordHash string) error {
 	if err != nil {
 		return err
 	}
-	h := newRemoteHandler(target, passwordHash)
+	h := newRemoteHandler(target, passwordHash, inject)
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	remote.mu.Lock()
 	remote.srv = srv
@@ -131,7 +135,7 @@ type failState struct {
 	until time.Time
 }
 
-func newRemoteHandler(target, hash string) *remoteHandler {
+func newRemoteHandler(target, hash, inject string) *remoteHandler {
 	u := &url.URL{Scheme: "http", Host: target}
 	p := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(u)
@@ -140,7 +144,16 @@ func newRemoteHandler(target, hash string) *remoteHandler {
 		r.Out.Host = r.In.Host
 		r.SetXForwarded()
 		dropCookie(r.Out, remoteCookie)
+		if inject != "" {
+			// Plain bodies, so the script can be added to HTML pages (the
+			// transport then asks for gzip itself and unpacks it).
+			r.Out.Header.Del("Accept-Encoding")
+		}
 	}}
+	if inject != "" {
+		tag := []byte("<script>" + strings.ReplaceAll(inject, "</", "<\\/") + "</script>")
+		p.ModifyResponse = func(resp *http.Response) error { return injectHTML(resp, tag) }
+	}
 	return &remoteHandler{
 		hash: hash, proxy: p,
 		sessions: map[string]time.Time{}, fails: map[string]*failState{},
@@ -287,16 +300,19 @@ const loginHTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pat – sign in</title>
 <style>
-:root{color-scheme:light dark;--bg:#f4f6fa;--card:#fff;--fg:#111827;--mut:#6b7280;--acc:#0b7a75;--line:#d1d5db}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--fg:#e6e8ec;--mut:#9aa3b2;--acc:#2dd4bf;--line:#2c313c}}
+:root{color-scheme:light;--bg:#f4f6fa;--card:#fff;--fg:#111827;--mut:#6b7280;--acc:#2563eb;--accfg:#fff;--line:#e3e7ee;--err:#dc2626}
+:root.dark{color-scheme:dark;--bg:#0f1115;--card:#171a21;--fg:#e6e8ec;--mut:#9aa3b2;--acc:#5b9dff;--accfg:#0b1220;--line:#2a2f3a;--err:#f87171}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif}
 form{width:min(360px,92vw);background:var(--card);border-radius:16px;padding:28px;box-shadow:0 2px 12px #0002}
 h1{margin:0 0 4px;font-size:22px}p{margin:0 0 20px;color:var(--mut)}
 label{display:block;font-size:14px;color:var(--mut);margin-bottom:6px}
-input{width:100%%;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--fg);font-size:16px}
-button{margin-top:18px;width:100%%;padding:12px;border:0;border-radius:999px;background:var(--acc);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
-.err{color:#e5484d;margin:12px 0 0}
-</style></head><body>
+input{width:100%%;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:transparent;outline-color:var(--acc);color:var(--fg);font-size:16px}
+button{margin-top:18px;width:100%%;padding:12px;border:0;border-radius:999px;background:var(--acc);color:var(--accfg);font-size:16px;font-weight:600;cursor:pointer}
+.err{color:var(--err);margin:12px 0 0}
+</style>
+<script>// the light/dark choice of Pat's pages (pat-theme.js), else the system's
+try{var t=localStorage.getItem("pat-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");if(t==="dark")document.documentElement.classList.add("dark")}catch(e){}</script>
+</head><body>
 <form method="post" action="/pat-remote/login">
 <h1>Pat</h1><p>Winlink on this phone. Sign in to manage it.</p>
 <label for="pw">Password</label>
@@ -305,3 +321,49 @@ button{margin-top:18px;width:100%%;padding:12px;border:0;border-radius:999px;bac
 <input type="hidden" name="next" value="%s">
 <button type="submit">Sign in</button>
 </form></body></html>`
+
+// injectHTML puts tag right after <head ...> in an HTML page from Pat, so the
+// script runs before the page draws. Other responses pass through as they are.
+func injectHTML(resp *http.Response, tag []byte) error {
+	ct := resp.Header.Get("Content-Type")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(ct, "text/html") ||
+		resp.Header.Get("Content-Encoding") != "" ||
+		strings.HasPrefix(resp.Request.URL.Path, "/api/") {
+		return nil
+	}
+	const maxPage = 8 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPage+1))
+	resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	if len(body) <= maxPage {
+		if i := headEnd(body); i >= 0 {
+			body = append(body[:i:i], append(tag, body[i:]...)...)
+		}
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	resp.Header.Del("ETag") // the page differs from Pat's
+	return nil
+}
+
+// headEnd returns the index just past the <head> start tag, or -1.
+func headEnd(b []byte) int {
+	lower := bytes.ToLower(b)
+	for off := 0; ; {
+		i := bytes.Index(lower[off:], []byte("<head"))
+		if i < 0 {
+			return -1
+		}
+		i += off + len("<head")
+		if i < len(lower) && (lower[i] == '>' || lower[i] == ' ' || lower[i] == '\t' || lower[i] == '\n' || lower[i] == '\r') {
+			if j := bytes.IndexByte(lower[i:], '>'); j >= 0 {
+				return i + j + 1
+			}
+			return -1
+		}
+		off = i // <header> and the like
+	}
+}
