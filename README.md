@@ -85,6 +85,14 @@ Pat ──AGWPE──▶ 127.0.0.1:8000 ─▶ ax25tnc (AX.25 links) ─▶ KISS
 - **Setup:** pair the TNC in Android Bluetooth settings, then go to *Menu → Radio*, choose **Packet via a Bluetooth TNC**, pick it from the list and tap **Save & restart Pat**. In Pat, connect with `ax25:///RMSCALL-10` (or `ax25:///DIGI/RMSCALL-10`).
 - **Not yet supported:** Bluetooth **LE** KISS (for example a TNC4 in BLE-only mode). Use Classic/SPP for now.
 
+## Radio screen
+
+*Menu → Radio* starts with one choice, **Modem**, and shows only the settings that modem uses. Each section folds up when you tap its title, and the app remembers which ones you left folded.
+
+| Modem choice | Packet on the sound card | VARA FM | Sections folded |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/radio-modem.png" width="200" alt="Radio screen: the Modem card with Off, Packet on the USB sound card, VARA FM on the USB sound card, Bluetooth TNC and network TNC"> | <img src="docs/screenshots/radio-packet.png" width="200" alt="The Packet card with TX audio level, TXDELAY and paclen"> | <img src="docs/screenshots/radio-vara.png" width="200" alt="The VARA FM card with FM narrow or wide, TX drive, PTT lead and audio latency"> | <img src="docs/screenshots/radio-collapsed.png" width="200" alt="All sections folded: Modem, USB sound card, Packet and Status"> |
+
 ## CM108 USB sound card PTT
 
 ```
@@ -152,6 +160,12 @@ Pat's web UI is restyled without changing Pat. The app injects `assets/pat-theme
 ## Emergency messages (EMS)
 
 This is EasyAPRS's Emergency Messaging Service, using Winlink instead of APRS.
+
+| 1. Open the page | 2. Write the message | 3. Get a code | 4. Follow it and read the reply |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/ems-1-page.png" width="200" alt="The public page: call 911 notice, how it works, and the new message form"> | <img src="docs/screenshots/ems-2-form.png" width="200" alt="The form filled in: name, email address and a short welfare message, with quick phrases"> | <img src="docs/screenshots/ems-3-code.png" width="200" alt="Received, with the code K7Q2XM and the full code for other devices; status: waiting for the operator's approval"> | <img src="docs/screenshots/ems-4-reply.png" width="200" alt="Status: sent through Winlink to the email address, with the recipient's reply shown below"> |
+
+A person on the phone's Wi-Fi or hotspot opens the page (1) and writes to an email address or a Winlink station (2). The operator approves it in the app, and it goes out on the next Winlink connect. The page shows a code to follow it (3), then the status and the recipient's reply (4). *Screenshots use a made-up request, the placeholder callsign N0CALL and example.com addresses.*
 
 - **Public page:** while Pat runs and *Menu → Emergency messages → Public message page* is on, the phone serves `http://<phone>:8090/ems` on Wi-Fi and the hotspot. It is in English and Spanish. People without a licence can write an emergency or welfare message to an email address or a Winlink station.
 - **Approval:** each request waits for the operator, who gets a high-priority notification. When approved, it goes into Pat's outbox as a Winlink message from the operator's callsign, and it is sent on the next connect.
