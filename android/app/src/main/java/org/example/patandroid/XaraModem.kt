@@ -58,7 +58,7 @@ object XaraModem {
             addAll(listOf("--addr", "127.0.0.1", "--port", "8300", "--kiss-port", "off"))
             addAll(listOf("--ui-port", "$UI_PORT", "--ui-addr", "127.0.0.1"))
             // High Speed = xara's "registered" levels: only for a user who holds a VARA licence.
-            add(if (s.varaHighSpeed) "--registered" else "--unregistered")
+            if (s.varaHighSpeed) add("--registered")
             addAll(listOf("--state-dir", state.path))
         }
         PatState.appendLog("VARA FM (xara ${version() ?: "?"}): starting on ${input.productName}")
