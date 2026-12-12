@@ -11,8 +11,8 @@ android {
         applicationId = "org.example.patandroid"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
 
         // Quick device builds: `gradle assembleDebug -PabiOnly=arm64-v8a` packages one
         // ABI (a third of the size, faster over wireless adb). Default: all ABIs.
