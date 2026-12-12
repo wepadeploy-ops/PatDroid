@@ -38,8 +38,8 @@ object XaraModem {
         check(available) { "this build has no VARA modem (xara) library" }
         stop()
         val am = ctx.getSystemService(AudioManager::class.java)
-        val input = usb(am, AudioManager.GET_DEVICES_INPUTS) ?: error("no USB sound card input")
-        val output = usb(am, AudioManager.GET_DEVICES_OUTPUTS) ?: error("no USB sound card output")
+        val input = usb(am, AudioManager.GET_DEVICES_INPUTS) ?: error("Android shows no USB sound card input: unplug the sound card and plug it back in")
+        val output = usb(am, AudioManager.GET_DEVICES_OUTPUTS) ?: error("Android shows no USB sound card output: unplug the sound card and plug it back in")
         val state = File(ctx.filesDir, "xara").apply { mkdirs() }
 
         val args = buildList {
