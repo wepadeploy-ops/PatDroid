@@ -1,4 +1,4 @@
-# Pat for Android (Option A: gomobile bind)
+# Pat for Android
 
 Runs [Pat](https://github.com/la5nta/pat), the Winlink client, inside an Android app.
 Pat's Go code is compiled with the Android NDK into `patmobile.aar` via `gomobile bind`.
