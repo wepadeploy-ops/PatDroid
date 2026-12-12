@@ -2,7 +2,7 @@
 
 Runs [Pat](https://github.com/la5nta/pat), the Winlink client, inside an Android app.
 Pat's Go code is compiled with the Android NDK into `patmobile.aar` via `gomobile bind`.
-A foreground service hosts it, and Pat's own web UI is shown in a WebView on `127.0.0.1:28080` (not 8080: other apps, e.g. EasyAPRS, listen there).
+A foreground service hosts it, and Pat's own web UI is shown in a WebView on `127.0.0.1:28080` 
 
 | Inbox | Reading a message | Menu | Light theme |
 |:---:|:---:|:---:|:---:|
