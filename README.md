@@ -4,6 +4,12 @@ Runs [Pat](https://github.com/la5nta/pat), the Winlink client, inside an Android
 Pat's Go code is compiled with the Android NDK into `patmobile.aar` via `gomobile bind`.
 A foreground service hosts it, and Pat's own web UI is shown in a WebView on `127.0.0.1:28080` (not 8080: other apps, e.g. EasyAPRS, listen there).
 
+| Inbox | Reading a message | Menu | Light theme |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/inbox-dark.png" width="200" alt="Inbox with folder buttons, sender avatars and a Compose button"> | <img src="docs/screenshots/message.png" width="200" alt="A message opened full screen with Reply, Reply all, Forward, Archive and Delete buttons"> | <img src="docs/screenshots/menu.png" width="200" alt="The app menu"> | <img src="docs/screenshots/inbox-light.png" width="200" alt="Inbox in the light theme"> |
+
+*Screenshots use made-up messages and the placeholder callsign N0CALL.*
+
 ```
 pat-android/
 ├── third_party/pat/        git submodule: upstream Pat (unmodified)
@@ -110,6 +116,17 @@ Pat's web UI is restyled without changing Pat. The app injects `assets/pat-theme
 
 - Switch themes with the sun/moon button in Pat's navbar, or with *Menu → Theme* (Follow system, Light or Dark). The native screens use the same theme.
 - Winlink forms (`/api/…`) keep their own styling.
+
+## Mail-app layout
+
+`assets/pat-mail.css` and `pat-mail.js` are injected with the theme and make Pat's mailbox page work like a phone mail app. Pat's own buttons still do the work underneath.
+
+- Folder buttons (Inbox, Outbox, Sent, Archive) with an unread count on Inbox.
+- Message rows with the sender's initials, sender, date and subject.
+- A **Compose** button, and a radio-mast button that opens Connect.
+- Messages open full screen, with Reply, Reply all, Forward, Archive and Delete buttons. "Edit as new" is in the ⋮ menu.
+- Pat's log is the **Terminal Output** bar at the bottom. Tap it to open or close it.
+- Pat's own menu is hidden. Its Connect, Position report, settings and About items are in the app's ☰ menu.
 
 ## Emergency messages (EMS)
 
