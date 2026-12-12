@@ -57,8 +57,8 @@ class RadioSettingsActivity : AppCompatActivity() {
 
         // ---- USB sound card (both sound card modems) ----------------------
         usbInfo = ui.body()
-        val grant = ui.outlinedButton("Grant USB access")
-        val test = ui.outlinedButton("Test PTT (1 s)")
+        val grant = ui.outlinedButton("Allow USB")
+        val test = ui.outlinedButton("Test PTT")
         val gpio = ui.field("PTT GPIO pin", s.cm108Gpio.toString(), Kind.NUMBER, help = "Usually 3")
         val watchdog = ui.field("TX watchdog", s.pttWatchdogSec.toString(), Kind.NUMBER, help = "Max key time", suffix = "s")
 
@@ -82,8 +82,8 @@ class RadioSettingsActivity : AppCompatActivity() {
             "TX drive", s.varaDriveDb.toString(), Kind.SIGNED, suffix = "dB",
             help = "-30 to 0. Start at -15, then set the radio's deviation with Tune."
         )
-        val lead = ui.field("PTT lead", s.varaPttLeadMs.toString(), Kind.NUMBER, suffix = "ms", help = "Radio's switch-to-TX time")
-        val latency = ui.field("Audio latency", s.varaLatencyMs.toString(), Kind.NUMBER, suffix = "ms", help = "Phone USB audio + radio")
+        val lead = ui.field("PTT lead", s.varaPttLeadMs.toString(), Kind.NUMBER, suffix = "ms", help = "Radio TX switch time")
+        val latency = ui.field("Audio latency", s.varaLatencyMs.toString(), Kind.NUMBER, suffix = "ms", help = "USB audio + radio")
         val highSpeed = ui.switch("High Speed", "Faster VARA levels. Only if you hold a VARA licence.", s.varaHighSpeed)
         val tune = ui.outlinedButton(TUNE)
         var tuning = false
@@ -191,7 +191,7 @@ class RadioSettingsActivity : AppCompatActivity() {
                     notice("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
                 }
                 if (!Cm108Ptt(this, s.cm108Gpio).hasPermission()) {
-                    notice("Tap \"Grant USB access\" first: the modem keys the radio through the sound card")
+                    notice("Tap \"Allow USB\" first: the modem keys the radio through the sound card")
                     return@setOnClickListener
                 }
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -292,6 +292,6 @@ class RadioSettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val REQ_BT = 20; private const val REQ_MIC = 21
-        private const val TUNE = "Tune: send a carrier (20 s max)"
+        private const val TUNE = "Tune (20 s max)"
     }
 }

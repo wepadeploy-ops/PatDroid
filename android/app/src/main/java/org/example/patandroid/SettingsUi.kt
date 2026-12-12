@@ -141,7 +141,7 @@ class SettingsUi(private val a: AppCompatActivity) {
 
     /** Views side by side, sharing the width. */
     fun row(vararg views: View) = LinearLayout(a).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0)
         views.forEachIndexed { i, v ->
             addView(v, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(12) })
         }
@@ -192,15 +192,17 @@ class SettingsUi(private val a: AppCompatActivity) {
     fun primaryButton(t: String) = MaterialButton(a).apply { text = t }
 
     fun outlinedButton(t: String) = MaterialButton(a, null, M.attr.materialButtonOutlinedStyle).apply {
-        text = t
-        layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8); marginEnd = dp(8) }
+        text = t; isSingleLine = true
+        ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
-    /** Buttons that wrap onto a second line when they don't fit. */
+    /** Buttons in a row, sharing the width equally. */
     fun buttons(vararg b: View) = LinearLayout(a).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        setPadding(0, dp(4), 0, 0)
-        b.forEach { addView(it) }
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(8), 0, 0)
+        b.forEachIndexed { i, v ->
+            addView(v, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(12) })
+        }
     }
 
     fun help(t: CharSequence) = text(t, M.attr.textAppearanceBodyMedium).apply {
@@ -208,7 +210,7 @@ class SettingsUi(private val a: AppCompatActivity) {
         setPadding(0, dp(4), 0, 0)
     }
 
-    fun body(t: CharSequence = "") = text(t, M.attr.textAppearanceBodyLarge).apply { setPadding(0, dp(8), 0, 0) }
+    fun body(t: CharSequence = "") = text(t, M.attr.textAppearanceBodyMedium).apply { setPadding(0, dp(8), 0, 0) }
 
     /** Status lines: a "Failed" or "not" line in the error colour, "Running"/"ready" lines in the primary colour. */
     fun statusText(lines: List<String>): CharSequence = SpannableStringBuilder().apply {
