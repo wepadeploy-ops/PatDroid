@@ -1,3 +1,6 @@
 [submodule "third_party/pat"]
 	path = third_party/pat
 	url = https://github.com/la5nta/pat
+[submodule "third_party/xara"]
+	path = third_party/xara
+	url = https://github.com/NR5P/xara

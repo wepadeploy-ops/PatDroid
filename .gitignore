@@ -6,3 +6,4 @@ android/app/libs/*.aar
 android/app/libs/*.jar
 *.iml
 .idea/
+android/app/src/main/jniLibs/

@@ -22,6 +22,7 @@ object PatState {
     /** Human-readable status of the packet TNC / PTT, shown in Radio settings. */
     @Volatile var packetStatus: String = "Off"
     @Volatile var pttStatus: String = "Off"
+    @Volatile var varaStatus: String = "Off"
     @Volatile var transmitting: Boolean = false
 
     private val main = Handler(Looper.getMainLooper())

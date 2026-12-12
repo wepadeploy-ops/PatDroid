@@ -115,8 +115,14 @@ class PatService : Service() {
     private fun startRadio(dataDir: String) {
         val s = RadioSettings(this)
         val pm = patmobile.Patmobile.DefaultAGWPEAddr
+        // VARA FM (xara) and the packet sound card modem need the same sound card.
+        val packetMode = if (s.varaEnabled && s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
+            PatState.packetStatus = "Off: the sound card is used by VARA FM"
+            null
+        } else s.packetMode
 
-        when (s.packetMode) {
+        when (packetMode) {
+            null -> {}
             RadioSettings.PacketMode.SOUNDCARD -> try {
                 check(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED) { "microphone permission not granted" }
@@ -182,12 +188,48 @@ class PatService : Service() {
         // Only point Pat at our rig if it is actually up. Otherwise Pat
         // would refuse ARDOP/VARA connects with "PTT rig not loaded".
         runCatching { patmobile.Patmobile.configurePtt(dataDir, patmobile.Patmobile.DefaultRigctlAddr, pttOk) }
+
+        startVara(dataDir, s, pttOk)
+    }
+
+    /** VARA FM through xara, if switched on; it keys the radio itself through our rigctld. */
+    private fun startVara(dataDir: String, s: RadioSettings, pttOk: Boolean) {
+        if (!s.varaEnabled) { PatState.varaStatus = "Off"; return }
+        try {
+            check(XaraModem.available) { "this build has no VARA modem" }
+            check(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED) { "microphone permission not granted" }
+            check(micAllowed) { "open the app to start VARA FM" }
+            val call = patmobile.Patmobile.getCallsign(dataDir)
+            check(call.isNotBlank()) { "no callsign set" }
+            XaraModem.start(this, call, s, if (pttOk) patmobile.Patmobile.DefaultRigctlAddr else null)
+            setPatVaraFm(dataDir)
+            PatState.varaStatus = "Running (${if (s.varaFmWide) "FM wide" else "FM narrow"}" +
+                (if (pttOk) ", CM108 PTT" else ", VOX") + (if (s.varaHighSpeed) ", High Speed" else "") + ")"
+        } catch (e: Exception) {
+            XaraModem.stop()
+            PatState.varaStatus = "Failed: ${e.message}"
+            PatState.appendLog("VARA FM: ${e.message}")
+            Log.e(TAG, "xara", e)
+        }
+    }
+
+    /** Points Pat's varafm transport at xara, and leaves PTT to xara (no double keying). */
+    private fun setPatVaraFm(dataDir: String) {
+        val cfg = org.json.JSONObject(patmobile.Patmobile.getConfigJSON(dataDir))
+        val fm = cfg.optJSONObject("varafm") ?: org.json.JSONObject()
+        fm.put("addr", XaraModem.COMMAND_ADDR)
+        fm.put("rig", "")
+        fm.put("ptt_ctrl", false)
+        cfg.put("varafm", fm)
+        patmobile.Patmobile.setConfigJSON(dataDir, cfg.toString(2))
     }
 
     private fun stopRadio() {
         btBridge?.stop(); btBridge = null
         patmobile.Patmobile.stopPacketTNC()    // no new bursts after this
         usbModem?.stop(); usbModem = null      // ends any burst in progress, unkeys
+        XaraModem.stop()                       // VARA FM: releases its PTT first
         patmobile.Patmobile.stopRigctl()       // forces PTT off through the driver
         activePtt?.close(); activePtt = null   // and once more directly, to be safe
         PatState.transmitting = false
@@ -228,8 +270,9 @@ class PatService : Service() {
         // The sound card modem records audio, which in the background needs
         // the microphone service type. Android only grants it while the app
         // is visible; if refused (e.g. a sticky restart), run without it.
+        val rs = RadioSettings(this)
         val wantsMic = Build.VERSION.SDK_INT >= 30 &&
-            RadioSettings(this).packetMode == RadioSettings.PacketMode.SOUNDCARD &&
+            (rs.packetMode == RadioSettings.PacketMode.SOUNDCARD || rs.varaEnabled) &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         micAllowed = true
         if (wantsMic) {

@@ -70,6 +70,26 @@ class RadioSettingsActivity : AppCompatActivity() {
         val grant = Button(this).apply { text = "Grant USB access" }
         val test = Button(this).apply { text = "Test PTT (key for 1 s)" }
 
+        // ---- VARA FM (xara) -----------------------------------------------
+        val vara = CheckBox(this).apply {
+            text = "VARA FM through the xara modem (uses the USB sound card)"
+            isChecked = s.varaEnabled && XaraModem.available
+            isEnabled = XaraModem.available
+        }
+        val fmNarrow = RadioButton(this).apply { text = "FM narrow (most radios)"; id = View.generateViewId() }
+        val fmWide = RadioButton(this).apply { text = "FM wide (radios with a flat 9600-baud data port)"; id = View.generateViewId() }
+        val fmMode = RadioGroup(this).apply { addView(fmNarrow); addView(fmWide) }
+        fmMode.check(if (s.varaFmWide) fmWide.id else fmNarrow.id)
+        val drive = edit("TX drive, dB (-30 to 0; start at -15)", s.varaDriveDb.toString(), signed = true)
+        val lead = edit("PTT lead, ms (radio's switch-to-TX time)", s.varaPttLeadMs.toString(), number = true)
+        val latency = edit("Audio latency, ms (phone USB audio + radio)", s.varaLatencyMs.toString(), number = true)
+        val highSpeed = CheckBox(this).apply {
+            text = "High Speed (registered VARA levels)"
+            isChecked = s.varaHighSpeed
+        }
+        val tune = Button(this).apply { text = "Tune: send a carrier (20 s max)" }
+        var tuning = false
+
         status = TextView(this).apply { setPadding(0, 24, 0, 24) }
         save = Button(this).apply { text = "Save & restart Pat" }
 
@@ -84,6 +104,19 @@ class RadioSettingsActivity : AppCompatActivity() {
                 addView(txLevel)
                 addView(header("PTT"))
                 addView(ptt); addView(gpio); addView(watchdog); addView(usbInfo); addView(grant); addView(test)
+                addView(header("VARA FM (xara)"))
+                addView(label(
+                    if (XaraModem.available) "Talks to VARA FM gateways with xara, an open-source VARA-compatible modem " +
+                        "(${XaraModem.version() ?: "?"}). In Pat's Connect dialog choose the varafm transport. " +
+                        "It uses the USB sound card, so the packet sound card modem is off while it is on. " +
+                        "PTT: the CM108 GPIO above if switched on, otherwise VOX."
+                    else "This build does not include the xara modem."
+                ))
+                addView(vara); addView(fmMode); addView(drive); addView(lead); addView(latency)
+                addView(highSpeed)
+                addView(label("High Speed uses the faster VARA levels that VARA sells as a licence. " +
+                    "Turn it on only if you hold a VARA licence."))
+                addView(tune)
                 addView(status); addView(save)
             })
         })
@@ -98,6 +131,16 @@ class RadioSettingsActivity : AppCompatActivity() {
             }
         }
         test.setOnClickListener { testPtt(gpio.intOr(3)) }
+        tune.setOnClickListener {
+            if (!XaraModem.running) { toast("VARA FM is not running: save with it switched on first"); return@setOnClickListener }
+            tuning = !tuning
+            if (!XaraModem.tune(tuning)) { tuning = false; toast("Could not tune") }
+            tune.text = if (tuning) "Stop tuning" else "Tune: send a carrier (20 s max)"
+        }
+        drive.setOnFocusChangeListener { _, focused ->
+            // Live drive change while tuning, to set the radio's deviation.
+            if (!focused && XaraModem.running) XaraModem.setDrive(drive.intOr(s.varaDriveDb).coerceIn(-30, 0))
+        }
 
         save.setOnClickListener {
             s.packetMode = when (modes.checkedRadioButtonId) {
@@ -115,12 +158,32 @@ class RadioSettingsActivity : AppCompatActivity() {
             s.pttEnabled = ptt.isChecked
             s.cm108Gpio = gpio.intOr(3)
             s.pttWatchdogSec = watchdog.intOr(120)
+            s.varaEnabled = vara.isChecked
+            s.varaFmWide = fmMode.checkedRadioButtonId == fmWide.id
+            s.varaDriveDb = drive.intOr(-15)
+            s.varaPttLeadMs = lead.intOr(250)
+            s.varaLatencyMs = latency.intOr(250)
+            s.varaHighSpeed = highSpeed.isChecked
+
+            if (s.varaEnabled && s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
+                toast("VARA FM and the packet sound card modem share the sound card: switch one off")
+                return@setOnClickListener
+            }
+            if (s.varaEnabled && !UsbAudioModem.soundCardPresent(this)) {
+                toast("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
+            }
 
             if (s.packetMode == RadioSettings.PacketMode.BLUETOOTH && s.btAddress.isEmpty()) {
                 toast("Pick a paired Bluetooth TNC"); return@setOnClickListener
             }
             if (s.packetMode == RadioSettings.PacketMode.NETWORK && !s.networkKiss.contains(':')) {
                 toast("Network TNC must be host:port"); return@setOnClickListener
+            }
+            if (s.varaEnabled &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+                return@setOnClickListener
             }
             if (s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
                 if (!UsbAudioModem.soundCardPresent(this)) {
@@ -152,6 +215,7 @@ class RadioSettingsActivity : AppCompatActivity() {
         val modem = patmobile.Patmobile.modemStatus()
         status.text = "Packet: ${PatState.packetStatus}" + (if (modem.isNotEmpty()) "\n$modem" else "") +
             "\nPTT: ${PatState.pttStatus}" +
+            "\nVARA FM: ${PatState.varaStatus}" +
             if (PatState.transmitting) "\n● TRANSMITTING" else ""
         ui.postDelayed({ if (!isFinishing) tick() }, 1000)
     }
@@ -214,9 +278,13 @@ class RadioSettingsActivity : AppCompatActivity() {
         text = t; textSize = 18f; setPadding(0, 32, 0, 8)
     }
     private fun label(t: String) = TextView(this).apply { text = t; setPadding(0, 16, 0, 0) }
-    private fun edit(hintText: String, value: String, number: Boolean = false) = EditText(this).apply {
+    private fun edit(hintText: String, value: String, number: Boolean = false, signed: Boolean = false) = EditText(this).apply {
         hint = hintText; setText(value); isSingleLine = true
-        inputType = if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
+        inputType = when {
+            signed -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            number -> InputType.TYPE_CLASS_NUMBER
+            else -> InputType.TYPE_CLASS_TEXT
+        }
     }
     private fun EditText.intOr(d: Int) = text.toString().trim().toIntOrNull() ?: d
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()

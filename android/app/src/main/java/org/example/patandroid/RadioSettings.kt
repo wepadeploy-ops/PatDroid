@@ -53,4 +53,31 @@ class RadioSettings(ctx: Context) {
     var pttWatchdogSec: Int
         get() = p.getInt("ptt_watchdog", 120)
         set(v) = p.edit().putInt("ptt_watchdog", v.coerceIn(5, 600)).apply()
+
+    // ---- VARA FM through the xara modem (on the same USB sound card) ----
+
+    /** Runs xara for Pat's varafm transport. Uses the sound card, so not with SOUNDCARD packet. */
+    var varaEnabled: Boolean
+        get() = p.getBoolean("vara_enabled", false)
+        set(v) = p.edit().putBoolean("vara_enabled", v).apply()
+    /** FM wide (12.5/25 kHz radios with flat audio) instead of narrow. */
+    var varaFmWide: Boolean
+        get() = p.getBoolean("vara_fm_wide", false)
+        set(v) = p.edit().putBoolean("vara_fm_wide", v).apply()
+    /** TX drive, dB below full scale (-30..0). */
+    var varaDriveDb: Int
+        get() = p.getInt("vara_drive_db", -15)
+        set(v) = p.edit().putInt("vara_drive_db", v.coerceIn(-30, 0)).apply()
+    /** Time the radio needs to switch to transmit, before audio starts. */
+    var varaPttLeadMs: Int
+        get() = p.getInt("vara_ptt_lead_ms", 250)
+        set(v) = p.edit().putInt("vara_ptt_lead_ms", v.coerceIn(0, 1000)).apply()
+    /** Phone USB audio plus radio switching delay (xara's --audio-latency-ms). */
+    var varaLatencyMs: Int
+        get() = p.getInt("vara_latency_ms", 250)
+        set(v) = p.edit().putInt("vara_latency_ms", v.coerceIn(0, 1000)).apply()
+    /** High Speed (registered VARA levels): only for holders of a VARA licence. Off by default. */
+    var varaHighSpeed: Boolean
+        get() = p.getBoolean("vara_high_speed", false)
+        set(v) = p.edit().putBoolean("vara_high_speed", v).apply()
 }
