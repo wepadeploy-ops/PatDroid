@@ -215,7 +215,7 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 8, 2, "Emergency messages")
         menu.add(0, 6, 3, "Download Winlink forms")
         menu.add(0, 1, 4, "Station setup")
-        menu.add(0, 5, 5, "Radio: packet TNC & PTT")
+        menu.add(0, 5, 5, "Radio: packet, VARA FM & PTT")
         menu.add(PAT, 12, 6, "Advanced Pat settings")
         menu.add(0, 7, 7, "Theme: light / dark")
         menu.add(0, 2, 8, "Reload")

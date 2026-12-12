@@ -112,7 +112,10 @@ class RadioSettingsActivity : AppCompatActivity() {
                         "PTT: the CM108 GPIO above if switched on, otherwise VOX."
                     else "This build does not include the xara modem."
                 ))
-                addView(vara); addView(fmMode); addView(drive); addView(lead); addView(latency)
+                addView(vara); addView(fmMode)
+                addView(label("TX drive, dB (-30 to 0; start at -15 and set the radio's deviation with Tune)")); addView(drive)
+                addView(label("PTT lead, ms: the radio's switch-to-transmit time")); addView(lead)
+                addView(label("Audio latency, ms: phone USB audio plus the radio")); addView(latency)
                 addView(highSpeed)
                 addView(label("High Speed uses the faster VARA levels that VARA sells as a licence. " +
                     "Turn it on only if you hold a VARA licence."))
