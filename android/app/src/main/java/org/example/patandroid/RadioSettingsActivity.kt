@@ -21,6 +21,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -32,6 +33,7 @@ class RadioSettingsActivity : AppCompatActivity() {
     private lateinit var s: RadioSettings
     private lateinit var status: TextView
     private lateinit var save: Button
+    private lateinit var usbInfo: TextView
     private val ui = Handler(Looper.getMainLooper())
     private var bonded: List<Pair<String, String>> = emptyList() // name, mac
 
@@ -66,7 +68,7 @@ class RadioSettingsActivity : AppCompatActivity() {
         }
         val gpio = edit("GPIO pin (usually 3)", s.cm108Gpio.toString(), number = true)
         val watchdog = edit("Transmit watchdog (seconds)", s.pttWatchdogSec.toString(), number = true)
-        val usbInfo = TextView(this)
+        usbInfo = TextView(this)
         val grant = Button(this).apply { text = "Grant USB access" }
         val test = Button(this).apply { text = "Test PTT (key for 1 s)" }
 
@@ -129,15 +131,15 @@ class RadioSettingsActivity : AppCompatActivity() {
 
         grant.setOnClickListener {
             Cm108Ptt(this, 3).requestPermission { ok ->
-                toast(if (ok) "USB access granted" else "USB access denied or no device")
+                notice(if (ok) "USB access granted" else "USB access denied or no device")
                 refreshUsb(usbInfo)
             }
         }
         test.setOnClickListener { testPtt(gpio.intOr(3)) }
         tune.setOnClickListener {
-            if (!XaraModem.running) { toast("VARA FM is not running: save with it switched on first"); return@setOnClickListener }
+            if (!XaraModem.running) { notice("VARA FM is not running: save with it switched on first"); return@setOnClickListener }
             tuning = !tuning
-            if (!XaraModem.tune(tuning)) { tuning = false; toast("Could not tune") }
+            if (!XaraModem.tune(tuning)) { tuning = false; notice("Could not tune") }
             tune.text = if (tuning) "Stop tuning" else "Tune: send a carrier (20 s max)"
         }
         drive.setOnFocusChangeListener { _, focused ->
@@ -169,18 +171,18 @@ class RadioSettingsActivity : AppCompatActivity() {
             s.varaHighSpeed = highSpeed.isChecked
 
             if (s.varaEnabled && s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
-                toast("VARA FM and the packet sound card modem share the sound card: switch one off")
+                notice("VARA FM and the packet sound card modem share the sound card: switch one off")
                 return@setOnClickListener
             }
             if (s.varaEnabled && !UsbAudioModem.soundCardPresent(this)) {
-                toast("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
+                notice("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
             }
 
             if (s.packetMode == RadioSettings.PacketMode.BLUETOOTH && s.btAddress.isEmpty()) {
-                toast("Pick a paired Bluetooth TNC"); return@setOnClickListener
+                notice("Pick a paired Bluetooth TNC"); return@setOnClickListener
             }
             if (s.packetMode == RadioSettings.PacketMode.NETWORK && !s.networkKiss.contains(':')) {
-                toast("Network TNC must be host:port"); return@setOnClickListener
+                notice("Network TNC must be host:port"); return@setOnClickListener
             }
             if (s.varaEnabled &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
@@ -190,10 +192,10 @@ class RadioSettingsActivity : AppCompatActivity() {
             }
             if (s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
                 if (!UsbAudioModem.soundCardPresent(this)) {
-                    toast("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
+                    notice("No USB sound card detected. Plug in the CM108 / AIOC interface."); return@setOnClickListener
                 }
                 if (!Cm108Ptt(this, s.cm108Gpio).hasPermission()) {
-                    toast("Tap \"Grant USB access\" first: the modem keys PTT through the sound card"); return@setOnClickListener
+                    notice("Tap \"Grant USB access\" first: the modem keys PTT through the sound card"); return@setOnClickListener
                 }
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     // The modem listens to the radio through the sound card input.
@@ -202,15 +204,16 @@ class RadioSettingsActivity : AppCompatActivity() {
                 }
             }
             if (s.pttEnabled && !Cm108Ptt(this, s.cm108Gpio).hasPermission()) {
-                toast("Grant USB access to the sound card first"); return@setOnClickListener
+                notice("Grant USB access to the sound card first"); return@setOnClickListener
             }
             PatService.start(this, PatService.ACTION_RESTART)
-            toast("Saved. Restarting Pat…")
+            Toast.makeText(this, "Saved. Restarting Pat…", Toast.LENGTH_LONG).show()
         }
     }
 
     override fun onResume() {
         super.onResume()
+        refreshUsb(usbInfo)
         tick()
     }
 
@@ -245,7 +248,7 @@ class RadioSettingsActivity : AppCompatActivity() {
         val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (code == REQ_BT && granted) recreate()
         if (code == REQ_MIC) {
-            if (granted) save.performClick() else toast("The sound card modem needs microphone access to hear the radio")
+            if (granted) save.performClick() else notice("The sound card modem needs microphone access to hear the radio")
         }
     }
 
@@ -258,7 +261,7 @@ class RadioSettingsActivity : AppCompatActivity() {
     }
 
     private fun testPtt(gpioPin: Int) {
-        if (patmobile.Patmobile.isRunning() && PatState.transmitting) { toast("Busy transmitting"); return }
+        if (patmobile.Patmobile.isRunning() && PatState.transmitting) { notice("Busy transmitting"); return }
         thread {
             // Reuse the service's open device if PTT is live (the HID interface
             // can only be claimed once); otherwise open a temporary one.
@@ -273,7 +276,7 @@ class RadioSettingsActivity : AppCompatActivity() {
             } finally {
                 if (shared == null) p.close()
             }
-            ui.post { toast(msg) }
+            ui.post { notice(msg) }
         }
     }
 
@@ -290,7 +293,12 @@ class RadioSettingsActivity : AppCompatActivity() {
         }
     }
     private fun EditText.intOr(d: Int) = text.toString().trim().toIntOrNull() ?: d
-    private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+    /** Messages go in a dialog: Android 12+ cuts a toast off after two lines. */
+    private fun notice(m: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this).setMessage(m).setPositiveButton(android.R.string.ok, null).show()
+            .findViewById<TextView>(android.R.id.message)?.textSize = 18f
+    }
 
     companion object { private const val REQ_BT = 20; private const val REQ_MIC = 21 }
 }

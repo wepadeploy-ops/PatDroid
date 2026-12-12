@@ -202,6 +202,9 @@ class PatService : Service() {
             check(micAllowed) { "open the app to start VARA FM" }
             val call = patmobile.Patmobile.getCallsign(dataDir)
             check(call.isNotBlank()) { "no callsign set" }
+            // PTT switched on but not working: never fall back to VOX, or xara
+            // "transmits" with the radio unkeyed.
+            check(pttOk || !s.pttEnabled) { "CM108 PTT is not working (${PatState.pttStatus})" }
             XaraModem.start(this, call, s, if (pttOk) patmobile.Patmobile.DefaultRigctlAddr else null)
             setPatVaraFm(dataDir)
             PatState.varaStatus = "Running (${if (s.varaFmWide) "FM wide" else "FM narrow"}" +
