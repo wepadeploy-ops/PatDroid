@@ -27,7 +27,7 @@ pat-android/
 │       ├── PatService.kt   foreground service (connectedDevice) + wake lock
 │       ├── MainActivity.kt WebView shell around Pat's web UI
 │       ├── SetupActivity.kt callsign / password / grid
-│       ├── RadioSettingsActivity.kt  modem choice, sound card, packet and VARA FM settings
+│       ├── RadioSettingsActivity.kt  modem choice, sound card, packet and VARA settings
 │       ├── SettingsUi.kt   Material 3 building blocks for the settings screens
 │       ├── XaraModem.kt    runs xara on the USB sound card for Pat's varafm transport
 │       ├── RemoteAccess.kt Pat on Wi-Fi: settings and lifecycle (proxy in patmobile/remote.go)
@@ -40,14 +40,14 @@ pat-android/
 
 ## Build
 
-Requirements: Go ≥ 1.26 (Pat's go.mod requires it), JDK 17, Android SDK, NDK r27 LTS, and Rust (rustup) for the VARA FM modem.
+Requirements: Go ≥ 1.26 (Pat's go.mod requires it), JDK 17, Android SDK, NDK r27 LTS, and Rust (rustup) for the VARA modem.
 
 ```bash
 sdkmanager "ndk;27.3.13750724" "platforms;android-35" "build-tools;35.0.0"
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 export ANDROID_HOME=~/Android/Sdk
 ./scripts/build-aar.sh                 # → android/app/libs/patmobile.aar
-./scripts/build-xara.sh                # → android/app/src/main/jniLibs/ (optional: without it, no VARA FM)
+./scripts/build-xara.sh                # → android/app/src/main/jniLibs/ (optional: without it, no VARA)
 cd android && gradle assembleDebug     # or open android/ in Android Studio
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -121,18 +121,19 @@ Pat ──AGWPE──▶ ax25tnc ──KISS──▶ afsk modem ──PCM──�
 - **Setup:** *Menu → Radio*, choose **Packet on the USB sound card**. Tap **Allow USB**, set the TX audio level, and tap **Save & restart Pat**. The Status card shows the RX level, frames heard and frames sent. Aim for an RX level of about 30-70% on a packet.
 - **Tested:** `afsk/modem_test.go` decodes 100% of frames at 8-48 kHz, and also with noise, pre- and de-emphasis twist, and 300 ppm clock drift. `afsk/e2e_test.go` runs Pat's own AGWPE client over two modems, in real time on a noisy audio channel. Skip it with `go test -short`.
 
-## VARA FM (xara)
+## VARA FM and VARA HF (xara)
 
 ```
-Pat (varafm) ──VARA TCP 127.0.0.1:8300/8301──▶ xara (Rust, JNI) ──AAudio──▶ USB sound card ⇄ radio
+Pat (varafm/varahf) ──VARA TCP 127.0.0.1:8300/8301──▶ xara (Rust, JNI) ──AAudio──▶ USB sound card ⇄ radio
                                                  └─ PTT: rigctld 127.0.0.1:4532 ─▶ Cm108Ptt ─▶ GPIO
 ```
 
-- **Modem:** [xara](https://github.com/NR5P/xara) is an open-source, VARA-compatible modem written in Rust. It is built for Android with `scripts/build-xara.sh` and loaded as `libxara_ffi.so`. Pat talks to it with its normal `varafm` transport, as if it were VARA FM on a PC.
-- **Setup:** *Menu → Radio*, choose **VARA FM on the USB sound card**. Pick FM narrow (most radios) or FM wide (a flat 9600-baud data port, and the gateway must be wide too). Tap **Save & restart Pat**, then use **Tune** to set the radio's deviation with TX drive. In Pat's Connect dialog choose the `varafm` transport and a gateway, for example `varafm:///GATEWAY-10`.
-- **PTT:** xara keys the radio through the rigctld stand-in and the CM108 GPIO. Pat's own `varafm` rig and `ptt_ctrl` are cleared while xara runs, so the radio is never keyed twice. If the CM108 can't be opened, VARA FM does not start: it never falls back to VOX with the radio unkeyed.
+- **Modem:** [xara](https://github.com/NR5P/xara) is an open-source, VARA-compatible modem written in Rust. It is built for Android with `scripts/build-xara.sh` and loaded as `libxara_ffi.so`. Pat talks to it with its normal `varafm` or `varahf` transport, as if it were VARA on a PC.
+- **Setup, FM:** *Menu → Radio*, choose **VARA FM on the USB sound card**. Pick FM narrow (most radios) or FM wide (a flat 9600-baud data port, and the gateway must be wide too). Tap **Save & restart Pat**, then use **Tune** to set the radio's deviation with TX drive. In Pat's Connect dialog choose the `varafm` transport and a gateway, for example `varafm:///GATEWAY-10`.
+- **Setup, HF:** choose **VARA HF on the USB sound card**, with an SSB radio wired to the same kind of USB sound card. Pick the bandwidth Pat listens on (500, 2300 or 2750 Hz; Pat sets it per call from the RMS list, for example `varahf:///GATEWAY?bw=2300`). Set the radio to USB (upper sideband) data and the gateway's dial frequency yourself: the app does not control the radio. Use **Tune** and TX drive so the radio's ALC stays near zero. HF data needs a General class licence or your country's equivalent.
+- **PTT:** xara keys the radio through the rigctld stand-in and the CM108 GPIO. Pat's own `varafm`/`varahf` rig and `ptt_ctrl` are cleared while xara runs, so the radio is never keyed twice. If the CM108 can't be opened, VARA does not start: it never falls back to VOX with the radio unkeyed.
 - **High Speed:** off by default. These are the faster levels that VARA sells as a licence, so turn it on only if you hold one.
-- **One sound card, one modem:** VARA FM and the packet sound card modem need the same sound card, so the Radio screen lets you pick one.
+- **One sound card, one modem:** VARA (FM or HF) and the packet sound card modem need the same sound card, so the Radio screen lets you pick one.
 - **If Android loses the sound card:** some phones stop listing the USB microphone after the card drops off USB. Pat still starts, the Status card says what failed, and a phone restart brings the input back.
 
 ## Winlink forms
@@ -193,7 +194,7 @@ Manage Pat from a laptop or tablet: *Menu → Remote access (Wi-Fi)*, set a pass
 ## Next phases
 
 - **Phase 3: USB serial / PACTOR.** usb-serial-for-android, bridged like the Bluetooth TNC.
-- **Phase 4: ARDOP/VARA.** VARA FM on the phone is done (xara, above).
+- **Phase 4: ARDOP/VARA.** VARA FM and VARA HF on the phone are done (xara, above); VARA HF has not been tested on air yet.
   - VARA HF through xara on the same sound card.
   - ardopcf built with the NDK and Oboe/AAudio on the CM108 sound card. Its host-PTT requests go to Pat, and Pat keys the radio through the `android-ptt` rig above.
 

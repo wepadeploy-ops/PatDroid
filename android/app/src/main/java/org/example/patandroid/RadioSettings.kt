@@ -54,12 +54,20 @@ class RadioSettings(ctx: Context) {
         get() = p.getInt("ptt_watchdog", 120)
         set(v) = p.edit().putInt("ptt_watchdog", v.coerceIn(5, 600)).apply()
 
-    // ---- VARA FM through the xara modem (on the same USB sound card) ----
+    // ---- VARA FM and HF through the xara modem (on the same USB sound card) ----
 
-    /** Runs xara for Pat's varafm transport. Uses the sound card, so not with SOUNDCARD packet. */
+    /** Runs xara for Pat's varafm or varahf transport. Uses the sound card, so not with SOUNDCARD packet. */
     var varaEnabled: Boolean
         get() = p.getBoolean("vara_enabled", false)
         set(v) = p.edit().putBoolean("vara_enabled", v).apply()
+    /** VARA HF (an SSB radio, Pat's varahf transport) instead of VARA FM. */
+    var varaHf: Boolean
+        get() = p.getBoolean("vara_hf", false)
+        set(v) = p.edit().putBoolean("vara_hf", v).apply()
+    /** VARA HF default and listening bandwidth, Hz: 500, 2300 or 2750. Pat sets it per call from the RMS list. */
+    var varaHfBandwidth: Int
+        get() = p.getInt("vara_hf_bw", 2300).let { if (it in HF_BANDWIDTHS) it else 2300 }
+        set(v) = p.edit().putInt("vara_hf_bw", if (v in HF_BANDWIDTHS) v else 2300).apply()
     /** FM wide (12.5/25 kHz radios with flat audio) instead of narrow. */
     var varaFmWide: Boolean
         get() = p.getBoolean("vara_fm_wide", false)
@@ -80,4 +88,8 @@ class RadioSettings(ctx: Context) {
     var varaHighSpeed: Boolean
         get() = p.getBoolean("vara_high_speed", false)
         set(v) = p.edit().putBoolean("vara_high_speed", v).apply()
+
+    companion object {
+        val HF_BANDWIDTHS = listOf(500, 2300, 2750)
+    }
 }

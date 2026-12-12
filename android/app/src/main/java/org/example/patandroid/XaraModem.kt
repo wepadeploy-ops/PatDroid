@@ -10,9 +10,9 @@ import kotlin.concurrent.thread
 
 /**
  * The xara VARA-compatible modem (third_party/xara), run for Pat's `varafm`
- * transport. Pat talks to it on the usual VARA ports (command 8300, data 8301).
+ * or `varahf` transport. Pat talks to it on the usual VARA ports (command 8300, data 8301).
  * xara keys the radio itself through our rigctld stand-in (CM108 PTT), so Pat's
- * own VARA FM PTT control is switched off while it runs.
+ * own VARA PTT control is switched off while it runs.
  */
 object XaraModem {
     private const val TAG = "PatXara"
@@ -27,6 +27,9 @@ object XaraModem {
     val running: Boolean get() = handle != 0L && runCatching { Native.running(handle) }.getOrDefault(false)
 
     /** The xara version, or null when this build has no modem library. */
+    /** "VARA HF" or "VARA FM", for messages. */
+    fun modeName(s: RadioSettings) = if (s.varaHf) "VARA HF" else "VARA FM"
+
     fun version(): String? = if (available) runCatching { Native.version() }.getOrNull() else null
 
     /**
@@ -44,7 +47,8 @@ object XaraModem {
 
         val args = buildList {
             addAll(listOf("--call", call.uppercase()))
-            addAll(listOf("--fm", if (s.varaFmWide) "wide" else "narrow"))
+            if (s.varaHf) addAll(listOf("--hf", "${s.varaHfBandwidth}"))
+            else addAll(listOf("--fm", if (s.varaFmWide) "wide" else "narrow"))
             addAll(listOf("--audio", "aaudio", "--capture", "${input.id}", "--playback", "${output.id}"))
             add("--radio")
             if (rigctlAddr != null) {
@@ -61,7 +65,7 @@ object XaraModem {
             if (s.varaHighSpeed) add("--registered")
             addAll(listOf("--state-dir", state.path))
         }
-        PatState.appendLog("VARA FM (xara ${version() ?: "?"}): starting on ${input.productName}")
+        PatState.appendLog("${modeName(s)} (xara ${version() ?: "?"}): starting on ${input.productName}")
         val h = Native.start(args.toTypedArray())
         check(h != 0L) { "xara is already running" }
         handle = h

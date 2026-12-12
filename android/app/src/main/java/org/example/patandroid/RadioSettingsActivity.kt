@@ -44,11 +44,15 @@ class RadioSettingsActivity : AppCompatActivity() {
             "VARA FM on the USB sound card",
             if (XaraModem.available) "xara modem ${XaraModem.version() ?: ""}".trim() else "Not in this build"
         ).apply { isEnabled = XaraModem.available }
+        val modeVaraHf = ui.choice(
+            "VARA HF on the USB sound card",
+            if (XaraModem.available) "SSB radio, same xara modem" else "Not in this build"
+        ).apply { isEnabled = XaraModem.available }
         val modeBt = ui.choice("Packet via a Bluetooth TNC", "KISS TNC such as a Mobilinkd")
         val modeNet = ui.choice("Packet via a network TNC", "KISS over TCP, such as Direwolf")
-        val modes = ui.choices(modeOff, modeUsb, modeVara, modeBt, modeNet)
+        val modes = ui.choices(modeOff, modeUsb, modeVara, modeVaraHf, modeBt, modeNet)
         modes.check(when {
-            s.varaEnabled && XaraModem.available -> modeVara.id
+            s.varaEnabled && XaraModem.available -> if (s.varaHf) modeVaraHf.id else modeVara.id
             s.packetMode == RadioSettings.PacketMode.SOUNDCARD -> modeUsb.id
             s.packetMode == RadioSettings.PacketMode.BLUETOOTH -> modeBt.id
             s.packetMode == RadioSettings.PacketMode.NETWORK -> modeNet.id
@@ -73,14 +77,17 @@ class RadioSettingsActivity : AppCompatActivity() {
         val txDelay = ui.field("TXDELAY", s.txDelayMs.toString(), Kind.NUMBER, suffix = "ms", help = "0 = TNC default; sound card 300")
         val paclen = ui.field("Paclen", s.paclen.toString(), Kind.NUMBER, suffix = "bytes")
 
-        // ---- VARA FM -------------------------------------------------------
+        // ---- VARA (FM and HF) ---------------------------------------------
         val fmNarrow = ui.choice("FM narrow", "Most radios, through the mic/speaker or data port")
         val fmWide = ui.choice("FM wide", "Radios with a flat 9600-baud data port; the gateway must be wide too")
         val fmMode = ui.choices(fmNarrow, fmWide)
         fmMode.check(if (s.varaFmWide) fmWide.id else fmNarrow.id)
+        val hfChoices = RadioSettings.HF_BANDWIDTHS.map { ui.choice("$it Hz", HF_BW_HELP[it]) }
+        val hfBw = ui.choices(*hfChoices.toTypedArray())
+        hfBw.check(hfChoices[RadioSettings.HF_BANDWIDTHS.indexOf(s.varaHfBandwidth)].id)
         val drive = ui.field(
             "TX drive", s.varaDriveDb.toString(), Kind.SIGNED, suffix = "dB",
-            help = "-30 to 0. Start at -15, then set the radio's deviation with Tune."
+            help = "-30 to 0. Start at -15, then use Tune: on FM set the deviation, on HF keep the ALC near zero."
         )
         val lead = ui.field("PTT lead", s.varaPttLeadMs.toString(), Kind.NUMBER, suffix = "ms", help = "Radio TX switch time")
         val latency = ui.field("Audio latency", s.varaLatencyMs.toString(), Kind.NUMBER, suffix = "ms", help = "USB audio + radio")
@@ -103,21 +110,34 @@ class RadioSettingsActivity : AppCompatActivity() {
             "Packet", null,
             btGroup, netGroup, baudGroup, levelGroup, ui.row(txDelay.layout, paclen.layout)
         )
+        val fmGroup = ui.group(ui.help("In Pat's Connect dialog choose the varafm transport."), fmMode)
+        val hfGroup = ui.group(
+            ui.help(
+                "Set the radio to USB (upper sideband) data and the gateway's dial frequency yourself; the app does not " +
+                    "control the radio. In Pat's Connect dialog choose the varahf transport. Pat uses the bandwidth the RMS " +
+                    "list gives for each gateway; this one is for listening and for calls without one. " +
+                    "HF data needs a General class licence or your country's equivalent."
+            ),
+            hfBw
+        )
         val varaCard = ui.card(
-            "VARA FM", "Connect to VARA FM gateways. In Pat's Connect dialog choose the varafm transport.",
-            fmMode, drive.layout, ui.row(lead.layout, latency.layout), highSpeed, ui.buttons(tune)
+            "VARA", "Connect to VARA gateways through the xara modem.",
+            fmGroup, hfGroup, drive.layout, ui.row(lead.layout, latency.layout), highSpeed, ui.buttons(tune)
         )
 
         fun show() {
             val m = modes.checkedRadioButtonId
             fun View.on(b: Boolean) { visibility = if (b) View.VISIBLE else View.GONE }
-            usbCard.on(m == modeUsb.id || m == modeVara.id)
+            val vara = m == modeVara.id || m == modeVaraHf.id
+            usbCard.on(m == modeUsb.id || vara)
             packetCard.on(m == modeUsb.id || m == modeBt.id || m == modeNet.id)
             btGroup.on(m == modeBt.id)
             netGroup.on(m == modeNet.id)
             baudGroup.on(m == modeBt.id || m == modeNet.id)
             levelGroup.on(m == modeUsb.id)
-            varaCard.on(m == modeVara.id)
+            varaCard.on(vara)
+            fmGroup.on(m == modeVara.id)
+            hfGroup.on(m == modeVaraHf.id)
         }
         modes.setOnCheckedChangeListener { _, _ -> show() }
         show()
@@ -143,7 +163,7 @@ class RadioSettingsActivity : AppCompatActivity() {
         }
         test.setOnClickListener { testPtt(gpio.int(3)) }
         tune.setOnClickListener {
-            if (!XaraModem.running) { notice("VARA FM is not running: tap Save & restart Pat first"); return@setOnClickListener }
+            if (!XaraModem.running) { notice("VARA is not running: tap Save & restart Pat first"); return@setOnClickListener }
             tuning = !tuning
             if (!XaraModem.tune(tuning)) { tuning = false; notice("Could not tune") }
             tune.text = if (tuning) "Stop tuning" else TUNE
@@ -155,8 +175,9 @@ class RadioSettingsActivity : AppCompatActivity() {
 
         save.setOnClickListener {
             val m = modes.checkedRadioButtonId
-            val soundCard = m == modeUsb.id || m == modeVara.id
-            s.varaEnabled = m == modeVara.id
+            val soundCard = m == modeUsb.id || m == modeVara.id || m == modeVaraHf.id
+            s.varaEnabled = m == modeVara.id || m == modeVaraHf.id
+            s.varaHf = m == modeVaraHf.id
             s.packetMode = when (m) {
                 modeUsb.id -> RadioSettings.PacketMode.SOUNDCARD
                 modeBt.id -> RadioSettings.PacketMode.BLUETOOTH
@@ -174,6 +195,7 @@ class RadioSettingsActivity : AppCompatActivity() {
             s.cm108Gpio = gpio.int(3)
             s.pttWatchdogSec = watchdog.int(120)
             s.varaFmWide = fmMode.checkedRadioButtonId == fmWide.id
+            s.varaHfBandwidth = RadioSettings.HF_BANDWIDTHS[hfChoices.indexOfFirst { it.id == hfBw.checkedRadioButtonId }.let { if (it < 0) 1 else it }]
             s.varaDriveDb = drive.int(-15)
             s.varaPttLeadMs = lead.int(250)
             s.varaLatencyMs = latency.int(250)
@@ -222,7 +244,7 @@ class RadioSettingsActivity : AppCompatActivity() {
             add("Packet: ${PatState.packetStatus}")
             if (modem.isNotEmpty()) add(modem)
             add("PTT: ${PatState.pttStatus}")
-            add("VARA FM: ${PatState.varaStatus}")
+            add("VARA: ${PatState.varaStatus}")
             if (PatState.transmitting) add("● TRANSMITTING")
         })
         handler.postDelayed({ if (!isFinishing) tick() }, 1000)
@@ -293,5 +315,10 @@ class RadioSettingsActivity : AppCompatActivity() {
     companion object {
         private const val REQ_BT = 20; private const val REQ_MIC = 21
         private const val TUNE = "Tune (20 s max)"
+        private val HF_BW_HELP = mapOf(
+            500 to "Narrow, for weak signals and crowded bands",
+            2300 to "Standard; most gateways",
+            2750 to "Wide; only where the gateway lists 2750"
+        )
     }
 }

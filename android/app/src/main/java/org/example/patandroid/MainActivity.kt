@@ -216,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 14, 2, "Remote access (Wi-Fi)")
         menu.add(0, 6, 3, "Download Winlink forms")
         menu.add(0, 1, 4, "Station setup")
-        menu.add(0, 5, 5, "Radio: packet, VARA FM & PTT")
+        menu.add(0, 5, 5, "Radio: packet, VARA & PTT")
         menu.add(PAT, 12, 6, "Advanced Pat settings")
         menu.add(0, 7, 7, "Theme: light / dark")
         menu.add(0, 2, 8, "Reload")
