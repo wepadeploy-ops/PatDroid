@@ -2,53 +2,52 @@ package org.example.patandroid
 
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputType
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.example.patandroid.SettingsUi.Kind
 
 /** First-run / station settings: callsign, Winlink password, grid locator. */
 class SetupActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val ui = SettingsUi(this)
         val dataDir = filesDir.absolutePath
         val existingCall = patmobile.Patmobile.getCallsign(dataDir)
 
-        val call = field("Callsign (e.g. LA5NTA)", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS).apply {
-            setText(existingCall)
-        }
-        val pass = field(
-            if (existingCall.isEmpty()) "Winlink password" else "Winlink password (leave blank to keep)",
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val call = ui.field("Callsign", existingCall, Kind.CAPS, help = "e.g. LA5NTA")
+        val pass = ui.field(
+            "Winlink password", "", Kind.PASSWORD,
+            help = if (existingCall.isEmpty()) null else "Leave blank to keep the current one"
         )
-        val grid = field("Grid locator (e.g. FH53)", InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).apply {
-            setText(patmobile.Patmobile.getLocator(dataDir))
-        }
-        val save = Button(this).apply { text = "Save" }
+        val grid = ui.field(
+            "Grid locator", patmobile.Patmobile.getLocator(dataDir), Kind.TEXT,
+            help = "4 or 6 characters, e.g. FH53 or FH53ab"
+        )
+        val save = ui.primaryButton("Save")
 
-        setFullScreenContent(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 48)
-            addView(TextView(this@SetupActivity).apply {
-                text = "A licensed amateur radio callsign and a Winlink account are required. " +
-                    "Nothing is transmitted until you start a connection in Pat."
-                setPadding(0, 0, 0, 32)
-            })
-            addView(call); addView(pass); addView(grid); addView(save)
-        })
+        ui.page(
+            "Station setup",
+            listOf(
+                ui.card(
+                    "Station",
+                    "A licensed amateur radio callsign and a Winlink account are required. " +
+                        "Nothing is transmitted until you start a connection in Pat.",
+                    call.layout, pass.layout, grid.layout
+                )
+            ),
+            footer = save
+        )
 
         save.setOnClickListener {
-            val c = call.text.toString().trim().uppercase()
-            val g = grid.text.toString().trim()
+            val c = call.text.uppercase()
+            val g = grid.text
+            call.error = null; grid.error = null
             when {
                 !CALLSIGN.matches(c) -> call.error = "Not a valid callsign"
                 g.isNotEmpty() && !GRID.matches(g) -> grid.error = "Use 4 or 6 character Maidenhead (e.g. FH53 or FH53ab)"
                 else -> try {
-                    patmobile.Patmobile.saveBasicConfig(dataDir, c, pass.text.toString(), g, PatState.HTTP_ADDR)
+                    patmobile.Patmobile.saveBasicConfig(dataDir, c, pass.edit.text.toString(), g, PatState.HTTP_ADDR)
                     // Restart so Pat picks up the new config.
                     if (patmobile.Patmobile.isRunning()) PatService.start(this, PatService.ACTION_RESTART)
                     startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -58,12 +57,6 @@ class SetupActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    private fun field(hintText: String, type: Int) = EditText(this).apply {
-        hint = hintText
-        inputType = if (type and InputType.TYPE_MASK_CLASS == 0) InputType.TYPE_CLASS_TEXT or type else type
-        isSingleLine = true
     }
 
     companion object {

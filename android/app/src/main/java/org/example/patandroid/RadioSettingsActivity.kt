@@ -8,52 +8,45 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
 import android.view.View
 import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 import kotlin.concurrent.thread
+import org.example.patandroid.SettingsUi.Kind
 
 /** Radio settings: one modem choice, then only the settings that modem uses. */
 class RadioSettingsActivity : AppCompatActivity() {
 
     private lateinit var s: RadioSettings
+    private lateinit var ui: SettingsUi
     private lateinit var status: TextView
-    private lateinit var save: Button
+    private lateinit var save: MaterialButton
     private lateinit var usbInfo: TextView
-    private val ui = Handler(Looper.getMainLooper())
+    private val handler = Handler(Looper.getMainLooper())
     private var bonded: List<Pair<String, String>> = emptyList() // name, mac
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ui = SettingsUi(this)
         s = RadioSettings(this)
-        title = "Radio interfaces"
 
         // ---- Modem: one choice --------------------------------------------
-        val modeOff = choice("Off")
-        val modeUsb = choice("Packet 1200 on the USB sound card (built-in modem)")
-        val modeVara = choice(
-            if (XaraModem.available) "VARA FM on the USB sound card (xara modem)"
-            else "VARA FM (not in this build)"
+        val modeOff = ui.choice("Off", "No packet or VARA modem")
+        val modeUsb = ui.choice("Packet on the USB sound card", "Built-in 1200 baud modem, no TNC needed")
+        val modeVara = ui.choice(
+            "VARA FM on the USB sound card",
+            if (XaraModem.available) "xara modem ${XaraModem.version() ?: ""}".trim() else "Not in this build"
         ).apply { isEnabled = XaraModem.available }
-        val modeBt = choice("Packet via a Bluetooth KISS TNC (e.g. Mobilinkd)")
-        val modeNet = choice("Packet via a network KISS TNC (e.g. Direwolf)")
-        val modes = RadioGroup(this).apply {
-            addView(modeOff); addView(modeUsb); addView(modeVara); addView(modeBt); addView(modeNet)
-        }
+        val modeBt = ui.choice("Packet via a Bluetooth TNC", "KISS TNC such as a Mobilinkd")
+        val modeNet = ui.choice("Packet via a network TNC", "KISS over TCP, such as Direwolf")
+        val modes = ui.choices(modeOff, modeUsb, modeVara, modeBt, modeNet)
         modes.check(when {
             s.varaEnabled && XaraModem.available -> modeVara.id
             s.packetMode == RadioSettings.PacketMode.SOUNDCARD -> modeUsb.id
@@ -63,110 +56,101 @@ class RadioSettingsActivity : AppCompatActivity() {
         })
 
         // ---- USB sound card (both sound card modems) ----------------------
-        usbInfo = TextView(this)
-        val grant = Button(this).apply { text = "Grant USB access" }
-        val test = Button(this).apply { text = "Test PTT (key for 1 s)" }
-        val gpio = edit(s.cm108Gpio.toString(), number = true)
-        val watchdog = edit(s.pttWatchdogSec.toString(), number = true)
+        usbInfo = ui.body()
+        val grant = ui.outlinedButton("Grant USB access")
+        val test = ui.outlinedButton("Test PTT (1 s)")
+        val gpio = ui.field("PTT GPIO pin", s.cm108Gpio.toString(), Kind.NUMBER, help = "Usually 3")
+        val watchdog = ui.field("TX watchdog", s.pttWatchdogSec.toString(), Kind.NUMBER, help = "Max key time", suffix = "s")
 
         // ---- Packet --------------------------------------------------------
         val btSpinner = Spinner(this)
-        val netAddr = edit(s.networkKiss, hintText = "host:port")
-        val baud = edit(s.baud.toString(), number = true)
-        val txLevel = edit(s.txLevelPct.toString(), number = true)
-        val txDelay = edit(s.txDelayMs.toString(), number = true)
-        val paclen = edit(s.paclen.toString(), number = true)
+        val netAddr = ui.field("Network TNC address", s.networkKiss, help = "host:port, e.g. 192.168.1.20:8001")
+        val baud = ui.field("On-air baud", s.baud.toString(), Kind.NUMBER, help = "1200 or 9600")
+        val txLevel = ui.field(
+            "TX audio level", s.txLevelPct.toString(), Kind.NUMBER, suffix = "%",
+            help = "1-100. Set the radio's input with this and the phone's media volume."
+        )
+        val txDelay = ui.field("TXDELAY", s.txDelayMs.toString(), Kind.NUMBER, suffix = "ms", help = "0 = TNC default; sound card 300")
+        val paclen = ui.field("Paclen", s.paclen.toString(), Kind.NUMBER, suffix = "bytes")
 
         // ---- VARA FM -------------------------------------------------------
-        val fmNarrow = choice("FM narrow (most radios)")
-        val fmWide = choice("FM wide (radios with a flat 9600-baud data port)")
-        val fmMode = RadioGroup(this).apply { addView(fmNarrow); addView(fmWide) }
+        val fmNarrow = ui.choice("FM narrow", "Most radios, through the mic/speaker or data port")
+        val fmWide = ui.choice("FM wide", "Radios with a flat 9600-baud data port; the gateway must be wide too")
+        val fmMode = ui.choices(fmNarrow, fmWide)
         fmMode.check(if (s.varaFmWide) fmWide.id else fmNarrow.id)
-        val drive = edit(s.varaDriveDb.toString(), signed = true)
-        val lead = edit(s.varaPttLeadMs.toString(), number = true)
-        val latency = edit(s.varaLatencyMs.toString(), number = true)
-        val highSpeed = CheckBox(this).apply {
-            text = "High Speed (only if you hold a VARA licence)"
-            isChecked = s.varaHighSpeed
-        }
-        val tune = Button(this).apply { text = TUNE }
+        val drive = ui.field(
+            "TX drive", s.varaDriveDb.toString(), Kind.SIGNED, suffix = "dB",
+            help = "-30 to 0. Start at -15, then set the radio's deviation with Tune."
+        )
+        val lead = ui.field("PTT lead", s.varaPttLeadMs.toString(), Kind.NUMBER, suffix = "ms", help = "Radio's switch-to-TX time")
+        val latency = ui.field("Audio latency", s.varaLatencyMs.toString(), Kind.NUMBER, suffix = "ms", help = "Phone USB audio + radio")
+        val highSpeed = ui.switch("High Speed", "Faster VARA levels. Only if you hold a VARA licence.", s.varaHighSpeed)
+        val tune = ui.outlinedButton(TUNE)
         var tuning = false
 
-        status = TextView(this).apply { setPadding(0, 24, 0, 24) }
-        save = Button(this).apply { text = "Save & restart Pat" }
+        status = ui.body()
+        save = ui.primaryButton("Save & restart Pat")
 
-        val usbSection = section(
-            header("USB sound card"), usbInfo, grant,
-            label("PTT: CM108 GPIO pin (usually 3)"), gpio,
-            label("Transmit watchdog, seconds"), watchdog, test
+        val usbCard = ui.card(
+            "USB sound card", "The CM108 / AIOC interface: audio to and from the radio, and PTT.",
+            usbInfo, ui.buttons(grant, test), ui.row(gpio.layout, watchdog.layout)
         )
-        val btSection = section(label("Bluetooth TNC (pair it in Android settings first)"), btSpinner)
-        val netSection = section(label("Network TNC address"), netAddr)
-        val baudRow = section(label("On-air baud (1200 / 9600)"), baud)
-        val levelRow = section(
-            label("TX audio level, % (1-100). Set the radio's input with this and the phone's media volume."),
-            txLevel
+        val btGroup = ui.group(ui.help("Bluetooth TNC (pair it in Android settings first)"), btSpinner)
+        val netGroup = ui.group(netAddr.layout)
+        val baudGroup = ui.group(baud.layout)
+        val levelGroup = ui.group(txLevel.layout)
+        val packetCard = ui.card(
+            "Packet", null,
+            btGroup, netGroup, baudGroup, levelGroup, ui.row(txDelay.layout, paclen.layout)
         )
-        val packetSection = section(
-            header("Packet"), btSection, netSection, baudRow, levelRow,
-            label("TXDELAY, ms (0 = TNC default; sound card: 300)"), txDelay,
-            label("Paclen, bytes"), paclen
-        )
-        val varaSection = section(
-            header("VARA FM"),
-            label("Talks to VARA FM gateways with xara, an open-source VARA-compatible modem " +
-                "(${XaraModem.version() ?: "?"}). In Pat's Connect dialog choose the varafm transport."),
-            fmMode,
-            label("TX drive, dB (-30 to 0; start at -15 and set the radio's deviation with Tune)"), drive,
-            label("PTT lead, ms: the radio's switch-to-transmit time"), lead,
-            label("Audio latency, ms: phone USB audio plus the radio"), latency,
-            highSpeed, tune
+        val varaCard = ui.card(
+            "VARA FM", "Connect to VARA FM gateways. In Pat's Connect dialog choose the varafm transport.",
+            fmMode, drive.layout, ui.row(lead.layout, latency.layout), highSpeed, ui.buttons(tune)
         )
 
         fun show() {
             val m = modes.checkedRadioButtonId
             fun View.on(b: Boolean) { visibility = if (b) View.VISIBLE else View.GONE }
-            usbSection.on(m == modeUsb.id || m == modeVara.id)
-            packetSection.on(m == modeUsb.id || m == modeBt.id || m == modeNet.id)
-            btSection.on(m == modeBt.id)
-            netSection.on(m == modeNet.id)
-            baudRow.on(m == modeBt.id || m == modeNet.id)
-            levelRow.on(m == modeUsb.id)
-            varaSection.on(m == modeVara.id)
+            usbCard.on(m == modeUsb.id || m == modeVara.id)
+            packetCard.on(m == modeUsb.id || m == modeBt.id || m == modeNet.id)
+            btGroup.on(m == modeBt.id)
+            netGroup.on(m == modeNet.id)
+            baudGroup.on(m == modeBt.id || m == modeNet.id)
+            levelGroup.on(m == modeUsb.id)
+            varaCard.on(m == modeVara.id)
         }
         modes.setOnCheckedChangeListener { _, _ -> show() }
         show()
 
-        setFullScreenContent(ScrollView(this).apply {
-            addView(LinearLayout(this@RadioSettingsActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(48, 48, 48, 48)
-                addView(header("Modem"))
-                addView(modes)
-                addView(usbSection); addView(packetSection); addView(varaSection)
-                addView(status); addView(save)
-            })
-        })
+        ui.page(
+            "Radio",
+            listOf(
+                ui.card("Modem", "Pick how Pat reaches the radio.", modes),
+                usbCard, packetCard, varaCard,
+                ui.card("Status", null, status)
+            ),
+            footer = save
+        )
 
         loadBondedDevices(btSpinner)
-        refreshUsb(usbInfo)
+        refreshUsb()
 
         grant.setOnClickListener {
             Cm108Ptt(this, 3).requestPermission { ok ->
                 notice(if (ok) "USB access granted" else "USB access denied or no device")
-                refreshUsb(usbInfo)
+                refreshUsb()
             }
         }
-        test.setOnClickListener { testPtt(gpio.intOr(3)) }
+        test.setOnClickListener { testPtt(gpio.int(3)) }
         tune.setOnClickListener {
             if (!XaraModem.running) { notice("VARA FM is not running: tap Save & restart Pat first"); return@setOnClickListener }
             tuning = !tuning
             if (!XaraModem.tune(tuning)) { tuning = false; notice("Could not tune") }
             tune.text = if (tuning) "Stop tuning" else TUNE
         }
-        drive.setOnFocusChangeListener { _, focused ->
+        drive.edit.setOnFocusChangeListener { _, focused ->
             // Live drive change while tuning, to set the radio's deviation.
-            if (!focused && XaraModem.running) XaraModem.setDrive(drive.intOr(s.varaDriveDb).coerceIn(-30, 0))
+            if (!focused && XaraModem.running) XaraModem.setDrive(drive.int(s.varaDriveDb).coerceIn(-30, 0))
         }
 
         save.setOnClickListener {
@@ -182,24 +166,25 @@ class RadioSettingsActivity : AppCompatActivity() {
             // The sound card modems always key the radio with the CM108 GPIO.
             s.pttEnabled = soundCard
             bonded.getOrNull(btSpinner.selectedItemPosition)?.let { (name, mac) -> s.btName = name; s.btAddress = mac }
-            s.networkKiss = netAddr.text.toString().trim()
-            s.paclen = paclen.intOr(128).coerceIn(32, 256)
-            s.baud = baud.intOr(1200)
-            s.txDelayMs = txDelay.intOr(0).coerceIn(0, 2550)
-            s.txLevelPct = txLevel.intOr(50)
-            s.cm108Gpio = gpio.intOr(3)
-            s.pttWatchdogSec = watchdog.intOr(120)
+            s.networkKiss = netAddr.text
+            s.paclen = paclen.int(128).coerceIn(32, 256)
+            s.baud = baud.int(1200)
+            s.txDelayMs = txDelay.int(0).coerceIn(0, 2550)
+            s.txLevelPct = txLevel.int(50)
+            s.cm108Gpio = gpio.int(3)
+            s.pttWatchdogSec = watchdog.int(120)
             s.varaFmWide = fmMode.checkedRadioButtonId == fmWide.id
-            s.varaDriveDb = drive.intOr(-15)
-            s.varaPttLeadMs = lead.intOr(250)
-            s.varaLatencyMs = latency.intOr(250)
+            s.varaDriveDb = drive.int(-15)
+            s.varaPttLeadMs = lead.int(250)
+            s.varaLatencyMs = latency.int(250)
             s.varaHighSpeed = highSpeed.isChecked
 
+            netAddr.error = null
             if (s.packetMode == RadioSettings.PacketMode.BLUETOOTH && s.btAddress.isEmpty()) {
                 notice("Pick a paired Bluetooth TNC"); return@setOnClickListener
             }
             if (s.packetMode == RadioSettings.PacketMode.NETWORK && !s.networkKiss.contains(':')) {
-                notice("Network TNC must be host:port"); return@setOnClickListener
+                netAddr.error = "Use host:port"; return@setOnClickListener
             }
             if (soundCard) {
                 if (!UsbAudioModem.soundCardPresent(this)) {
@@ -222,17 +207,25 @@ class RadioSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        refreshUsb(usbInfo)
+        refreshUsb()
         tick()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacksAndMessages(null)
     }
 
     private fun tick() {
         val modem = patmobile.Patmobile.modemStatus()
-        status.text = "Status\nPacket: ${PatState.packetStatus}" + (if (modem.isNotEmpty()) "\n$modem" else "") +
-            "\nPTT: ${PatState.pttStatus}" +
-            "\nVARA FM: ${PatState.varaStatus}" +
-            if (PatState.transmitting) "\n● TRANSMITTING" else ""
-        ui.postDelayed({ if (!isFinishing) tick() }, 1000)
+        status.text = ui.statusText(buildList {
+            add("Packet: ${PatState.packetStatus}")
+            if (modem.isNotEmpty()) add(modem)
+            add("PTT: ${PatState.pttStatus}")
+            add("VARA FM: ${PatState.varaStatus}")
+            if (PatState.transmitting) add("● TRANSMITTING")
+        })
+        handler.postDelayed({ if (!isFinishing) tick() }, 1000)
     }
 
     @SuppressLint("MissingPermission")
@@ -261,12 +254,13 @@ class RadioSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshUsb(tv: TextView) {
+    private fun refreshUsb() {
         val d = Cm108Ptt(this, 3).findDevice()
-        tv.text = if (d == null) "No CM108-compatible USB sound card detected"
-        else "Detected: ${d.manufacturerName ?: ""} ${d.productName ?: d.deviceName} " +
-            "(%04x:%04x)".format(d.vendorId, d.productId) +
-            if (Cm108Ptt(this, 3).hasPermission()) " ✓ access granted" else " - access not granted"
+        usbInfo.text = ui.statusText(listOf(
+            if (d == null) "No CM108-compatible sound card detected"
+            else "${d.productName?.trim() ?: d.deviceName} (%04x:%04x)".format(d.vendorId, d.productId) +
+                if (Cm108Ptt(this, 3).hasPermission()) " · USB access ready" else " · USB access not granted"
+        ))
     }
 
     private fun testPtt(gpioPin: Int) {
@@ -285,31 +279,14 @@ class RadioSettingsActivity : AppCompatActivity() {
             } finally {
                 if (shared == null) p.close()
             }
-            ui.post { notice(msg) }
+            handler.post { notice(msg) }
         }
     }
 
-    private fun choice(t: String) = RadioButton(this).apply { text = t; id = View.generateViewId() }
-    private fun section(vararg v: View) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; v.forEach { addView(it) }
-    }
-    private fun header(t: String) = TextView(this).apply {
-        text = t; textSize = 18f; setPadding(0, 32, 0, 8)
-    }
-    private fun label(t: String) = TextView(this).apply { text = t; setPadding(0, 16, 0, 0) }
-    private fun edit(value: String, number: Boolean = false, signed: Boolean = false, hintText: String = "") = EditText(this).apply {
-        hint = hintText; setText(value); isSingleLine = true
-        inputType = when {
-            signed -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
-            number -> InputType.TYPE_CLASS_NUMBER
-            else -> InputType.TYPE_CLASS_TEXT
-        }
-    }
-    private fun EditText.intOr(d: Int) = text.toString().trim().toIntOrNull() ?: d
     /** Messages go in a dialog: Android 12+ cuts a toast off after two lines. */
     private fun notice(m: String) {
         if (isFinishing || isDestroyed) return
-        AlertDialog.Builder(this).setMessage(m).setPositiveButton(android.R.string.ok, null).show()
+        MaterialAlertDialogBuilder(this).setMessage(m).setPositiveButton(android.R.string.ok, null).show()
             .findViewById<TextView>(android.R.id.message)?.textSize = 18f
     }
 
