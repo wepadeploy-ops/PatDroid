@@ -111,8 +111,45 @@ class PatService : Service() {
     private fun sharedPtt(s: RadioSettings): Cm108Ptt =
         activePtt ?: Cm108Ptt(this, s.cm108Gpio).also { it.open(); activePtt = it }
 
+    /**
+     * Runs [open] on its own thread and waits at most [ms]. When Android's USB
+     * audio is stuck, opening the sound card can hang for good, which would
+     * stop Pat from starting at all. On a timeout this throws, and [late] runs
+     * if the open ever finishes after all, to close what it opened.
+     */
+    private fun openWithin(what: String, ms: Long = 8_000, late: () -> Unit, open: () -> Unit) {
+        val lock = Object()
+        var finished = false
+        var gaveUp = false
+        var error: Throwable? = null
+        thread(name = "open-sound-card", isDaemon = true) {
+            val e = runCatching(open).exceptionOrNull()
+            synchronized(lock) {
+                error = e; finished = true; lock.notifyAll()
+                if (gaveUp && e == null) runCatching(late)
+            }
+        }
+        synchronized(lock) {
+            val until = System.currentTimeMillis() + ms
+            while (!finished) {
+                val left = until - System.currentTimeMillis()
+                if (left <= 0) break
+                lock.wait(left)
+            }
+            if (!finished) {
+                gaveUp = true
+                throw IllegalStateException(
+                    "Android did not open $what (its USB audio is stuck). Restart the phone, then Save & restart Pat."
+                )
+            }
+        }
+        error?.let { throw it }
+    }
+
     /** Starts the packet TNC and CM108 PTT per RadioSettings, and syncs Pat's config. */
     private fun startRadio(dataDir: String) {
+        // Fresh status lines, so results of an earlier start never linger.
+        PatState.packetStatus = "Starting…"; PatState.pttStatus = "Starting…"; PatState.varaStatus = "Starting…"
         val s = RadioSettings(this)
         val pm = patmobile.Patmobile.DefaultAGWPEAddr
         // VARA FM (xara) and the packet sound card modem need the same sound card.
@@ -129,7 +166,7 @@ class PatService : Service() {
                 check(micAllowed) { "open the app to start the sound card modem" }
                 val modem = UsbAudioModem(this, sharedPtt(s))
                 usbModem = modem
-                modem.start()
+                openWithin("the USB sound card input", late = { modem.stop() }) { modem.start() }
                 patmobile.Patmobile.startSoundcardTNC(
                     pm, modem.inRate.toLong(), modem.outRate.toLong(), modem,
                     s.paclen.toLong(), 4L,
@@ -205,7 +242,9 @@ class PatService : Service() {
             // PTT switched on but not working: never fall back to VOX, or xara
             // "transmits" with the radio unkeyed.
             check(pttOk || !s.pttEnabled) { "CM108 PTT is not working (${PatState.pttStatus})" }
-            XaraModem.start(this, call, s, if (pttOk) patmobile.Patmobile.DefaultRigctlAddr else null)
+            openWithin("the USB sound card", late = { XaraModem.stop() }) {
+                XaraModem.start(this, call, s, if (pttOk) patmobile.Patmobile.DefaultRigctlAddr else null)
+            }
             setPatVaraFm(dataDir)
             PatState.varaStatus = "Running (${if (s.varaFmWide) "FM wide" else "FM narrow"}" +
                 (if (pttOk) ", CM108 PTT" else ", VOX") + (if (s.varaHighSpeed) ", High Speed" else "") + ")"
