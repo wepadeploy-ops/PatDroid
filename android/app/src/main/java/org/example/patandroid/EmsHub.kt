@@ -16,8 +16,6 @@ import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -128,17 +126,7 @@ object EmsHub {
     }
 
     /** http://<address>:8090/ems for each Wi-Fi / hotspot address of the phone. */
-    fun urls(): List<String> = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .filter { it.isSiteLocalAddress }
-            .map { "http://${it.hostAddress}:$PORT/ems" }
-            .distinct()
-    } catch (_: Exception) {
-        emptyList()
-    }
+    fun urls(): List<String> = RemoteAccess.lanAddresses().map { "http://$it:$PORT/ems" }
 
     // ---- notifications -----------------------------------------------------------------
 

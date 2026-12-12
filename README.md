@@ -19,13 +19,18 @@ pat-android/
 │   ├── radio.go            packet TNC + PTT services, Pat config wiring
 │   ├── ax25tnc/            software TNC: AX.25 v2.0 connected mode over KISS, AGWPE server
 │   └── rigctl/             rigctld stand-in that forwards Pat's PTT to Kotlin
+├── third_party/xara/       git submodule: xara, the VARA-compatible modem (Rust)
 ├── scripts/build-aar.sh    gomobile bind for arm64, arm, x86_64
+├── scripts/build-xara.sh   cargo build of xara → jniLibs/<abi>/libxara_ffi.so
 ├── android/                Kotlin app
 │   └── app/src/main/java/org/example/patandroid/
 │       ├── PatService.kt   foreground service (connectedDevice) + wake lock
 │       ├── MainActivity.kt WebView shell around Pat's web UI
 │       ├── SetupActivity.kt callsign / password / grid
-│       ├── RadioSettingsActivity.kt  packet TNC + PTT settings, PTT test button
+│       ├── RadioSettingsActivity.kt  modem choice, sound card, packet and VARA FM settings
+│       ├── SettingsUi.kt   Material 3 building blocks for the settings screens
+│       ├── XaraModem.kt    runs xara on the USB sound card for Pat's varafm transport
+│       ├── RemoteAccess.kt Pat on Wi-Fi: settings and lifecycle (proxy in patmobile/remote.go)
 │       ├── BluetoothKissBridge.kt    RFCOMM (SPP) ⇄ local KISS socket relay
 │       ├── Cm108Ptt.kt     CM108/CM119/SSS162x/AIOC GPIO PTT over USB HID
 │       ├── RadioSettings.kt
@@ -35,12 +40,14 @@ pat-android/
 
 ## Build
 
-Requirements: Go ≥ 1.26 (Pat's go.mod requires it), JDK 17, Android SDK, NDK r27 LTS.
+Requirements: Go ≥ 1.26 (Pat's go.mod requires it), JDK 17, Android SDK, NDK r27 LTS, and Rust (rustup) for the VARA FM modem.
 
 ```bash
 sdkmanager "ndk;27.3.13750724" "platforms;android-35" "build-tools;35.0.0"
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 export ANDROID_HOME=~/Android/Sdk
 ./scripts/build-aar.sh                 # → android/app/libs/patmobile.aar
+./scripts/build-xara.sh                # → android/app/src/main/jniLibs/ (optional: without it, no VARA FM)
 cd android && gradle assembleDebug     # or open android/ in Android Studio
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -75,7 +82,7 @@ Pat ──AGWPE──▶ 127.0.0.1:8000 ─▶ ax25tnc (AX.25 links) ─▶ KISS
 - **Supports:** connect (direct or via digipeaters), data, disconnect, inbound P2P connects to your callsign, UI frames, and the outstanding-frame queries Pat uses for flow control.
 - **Link behaviour:** modulo-8 window (k=4 by default), REJ and poll recovery, and N2 retries. T1 scales with the digipeater count and with the airtime of outstanding frames at the configured baud.
 - **Tested:** `ax25tnc/e2e_test.go` runs **Pat's own AGWPE client** (wl2k-go) on both ends over a simulated radio channel. It moves 8 KB each way on a clean channel and with 15% frame loss. It also passes at 25% loss and under the race detector.
-- **Setup:** pair the TNC in Android Bluetooth settings, then go to *Menu → Radio: packet TNC & PTT → Bluetooth KISS TNC*. In Pat, connect with `ax25:///RMSCALL-10` (or `ax25:///DIGI/RMSCALL-10`).
+- **Setup:** pair the TNC in Android Bluetooth settings, then go to *Menu → Radio*, choose **Packet via a Bluetooth TNC**, pick it from the list and tap **Save & restart Pat**. In Pat, connect with `ax25:///RMSCALL-10` (or `ax25:///DIGI/RMSCALL-10`).
 - **Not yet supported:** Bluetooth **LE** KISS (for example a TNC4 in BLE-only mode). Use Classic/SPP for now.
 
 ## CM108 USB sound card PTT
@@ -91,7 +98,7 @@ Pat (ardop/varahf/varafm ptt_ctrl) ──hamlib tcp──▶ 127.0.0.1:4532 rigc
 - **Permission:** plugging the interface in offers to open Pat. Choosing "always" grants USB access permanently.
 - **Rigctl tests:** `rigctl/rigctl_test.go` runs Pat's own hamlib TCP client against the stand-in. It checks PTT, frequency, unkey when the client disconnects, the watchdog, and unkey on shutdown.
 
-**Important:** PTT matters only when the *audio* modem also runs on the phone, using the same USB sound card. The built-in packet modem below works this way. ARDOP/VARA on the phone is still to come (Phase 4). KISS TNCs key the radio themselves and do not need it.
+**Important:** PTT matters only when the *audio* modem also runs on the phone, using the same USB sound card. The built-in packet modem and VARA FM below work this way, and on the Radio screen both sound card modems always key through the CM108. KISS TNCs key the radio themselves and do not need it.
 
 ## Packet over the CM108 sound card (no TNC)
 
@@ -103,8 +110,22 @@ Pat ──AGWPE──▶ ax25tnc ──KISS──▶ afsk modem ──PCM──�
 - **Modem:** `patmobile/afsk` is a 1200 baud Bell 202 modem using only the standard library. It has I/Q tone correlators with a separate AGC per tone, so FM twist does not bias it, and a DPLL for bit timing, like Direwolf. It also does HDLC, FCS, carrier detect and p-persistent CSMA. To `ax25tnc` it looks like a KISS TNC.
 - **Audio:** `UsbAudioModem.kt` records from the USB sound card with `AudioRecord` (UNPROCESSED or VOICE_RECOGNITION, so no AGC) and plays bursts with `AudioTrack`. It keys the CM108 GPIO for each burst and unkeys only after playback finishes.
 - **Permissions:** recording needs the microphone permission. The foreground service adds the `microphone` type, which Android only grants while the app is visible.
-- **Setup:** *Menu → Radio → USB sound card*. Grant USB access, set TX level, and save. The status line shows the RX level, frames heard and frames sent. Aim for an RX level of about 30-70% on a packet.
+- **Setup:** *Menu → Radio*, choose **Packet on the USB sound card**. Tap **Allow USB**, set the TX audio level, and tap **Save & restart Pat**. The Status card shows the RX level, frames heard and frames sent. Aim for an RX level of about 30-70% on a packet.
 - **Tested:** `afsk/modem_test.go` decodes 100% of frames at 8-48 kHz, and also with noise, pre- and de-emphasis twist, and 300 ppm clock drift. `afsk/e2e_test.go` runs Pat's own AGWPE client over two modems, in real time on a noisy audio channel. Skip it with `go test -short`.
+
+## VARA FM (xara)
+
+```
+Pat (varafm) ──VARA TCP 127.0.0.1:8300/8301──▶ xara (Rust, JNI) ──AAudio──▶ USB sound card ⇄ radio
+                                                 └─ PTT: rigctld 127.0.0.1:4532 ─▶ Cm108Ptt ─▶ GPIO
+```
+
+- **Modem:** [xara](https://github.com/NR5P/xara) is an open-source, VARA-compatible modem written in Rust. It is built for Android with `scripts/build-xara.sh` and loaded as `libxara_ffi.so`. Pat talks to it with its normal `varafm` transport, as if it were VARA FM on a PC.
+- **Setup:** *Menu → Radio*, choose **VARA FM on the USB sound card**. Pick FM narrow (most radios) or FM wide (a flat 9600-baud data port, and the gateway must be wide too). Tap **Save & restart Pat**, then use **Tune** to set the radio's deviation with TX drive. In Pat's Connect dialog choose the `varafm` transport and a gateway, for example `varafm:///GATEWAY-10`.
+- **PTT:** xara keys the radio through the rigctld stand-in and the CM108 GPIO. Pat's own `varafm` rig and `ptt_ctrl` are cleared while xara runs, so the radio is never keyed twice. If the CM108 can't be opened, VARA FM does not start: it never falls back to VOX with the radio unkeyed.
+- **High Speed:** off by default. These are the faster levels that VARA sells as a licence, so turn it on only if you hold one.
+- **One sound card, one modem:** VARA FM and the packet sound card modem need the same sound card, so the Radio screen lets you pick one.
+- **If Android loses the sound card:** some phones stop listing the USB microphone after the card drops off USB. Pat still starts, the Status card says what failed, and a phone restart brings the input back.
 
 ## Winlink forms
 
@@ -145,12 +166,22 @@ This is EasyAPRS's Emergency Messaging Service, using Winlink instead of APRS.
 - **Isolation:** the page's server (`EmsServer.kt`, NanoHTTPD) serves only `/ems`. Pat's own web UI stays on loopback.
 - **Code:** `Ems.kt` holds the queue and message format, with unit tests in `EmsTest.kt`. `Patmobile.queueMessage`, `messageFolder` and `inboxSince` connect it to Pat's mailbox.
 
+## Remote access (Pat on Wi-Fi)
+
+Manage Pat from a laptop or tablet: *Menu → Remote access (Wi-Fi)*, set a password, switch on **Pat on Wi-Fi** and tap **Save**. While Pat runs, the phone serves Pat's full web UI at `http://<phone>:8091` on its Wi-Fi and hotspot addresses, and the screen lists them.
+
+- **Login:** a sign-in page asks for the password, then a session cookie (7 days, `HttpOnly`, `SameSite=Strict`) lets the browser in. Sign out at `/pat-remote/logout`. Saving a new password signs everyone out.
+- **Password:** only a salted PBKDF2-SHA256 hash is stored. After 5 wrong passwords, that address waits 30 s, doubling up to 15 minutes.
+- **How:** `patmobile/remote.go` is a reverse proxy in front of Pat's loopback UI (`127.0.0.1:28080`), so Pat itself is unchanged and still not on the network. It keeps the browser's Host header, so Pat's live updates (WebSocket) pass Pat's same-origin check. `remote_test.go` covers login, lockout, session expiry, redirects and the WebSocket.
+- **Off by default.** Whoever signs in can read and send mail, change settings and key the radio, and the page is plain http. Use it only on networks you trust, such as your home Wi-Fi or the phone's hotspot.
+- Browsers get Pat's standard web UI (the phone app's mail layout is for the in-app view).
+
 ## Next phases
 
 - **Phase 3: USB serial / PACTOR.** usb-serial-for-android, bridged like the Bluetooth TNC.
-- **Phase 4: ARDOP/VARA.**
-  - (a) Remote modems over TCP on the LAN.
-  - (b) ardopcf built with the NDK and Oboe/AAudio on the CM108 sound card. Its host-PTT requests go to Pat, and Pat keys the radio through the `android-ptt` rig above.
+- **Phase 4: ARDOP/VARA.** VARA FM on the phone is done (xara, above).
+  - VARA HF through xara on the same sound card.
+  - ardopcf built with the NDK and Oboe/AAudio on the CM108 sound card. Its host-PTT requests go to Pat, and Pat keys the radio through the `android-ptt` rig above.
 
 ## Known gaps in this scaffold
 

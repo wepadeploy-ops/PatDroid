@@ -68,6 +68,11 @@
             android:exported="false"
             android:label="Emergency messages" />
 
+        <activity
+            android:name=".RemoteAccessActivity"
+            android:exported="false"
+            android:label="Remote access" />
+
         <!-- connectedDevice covers the Bluetooth TNC and USB sound card links;
              microphone is added at runtime only for the sound card modem. -->
         <service

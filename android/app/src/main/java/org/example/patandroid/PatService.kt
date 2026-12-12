@@ -69,6 +69,7 @@ class PatService : Service() {
                     acquireWakeLock()
                     PatState.set(PatState.Status.RUNNING)
                     EmsHub.applyServer(true) // public emergency page, if switched on
+                    RemoteAccess.apply(this, true) // Pat on Wi-Fi, if switched on
                 } else {
                     PatState.set(PatState.Status.FAILED, "HTTP server did not come up.\n" + PatState.recentLog().takeLast(800))
                 }
@@ -84,6 +85,7 @@ class PatService : Service() {
             patmobile.Patmobile.stop(10_000)
             stopRadio()
             EmsHub.applyServer(false)
+            RemoteAccess.apply(this, false)
             PatState.set(PatState.Status.STOPPED)
             ContextCompat.getMainExecutor(this).execute {
                 releaseWakeLock()
@@ -95,6 +97,7 @@ class PatService : Service() {
 
     override fun onDestroy() {
         EmsHub.applyServer(false)
+        RemoteAccess.apply(this, false)
         releaseWakeLock()
         thread { patmobile.Patmobile.stop(5_000); stopRadio() }
         super.onDestroy()
