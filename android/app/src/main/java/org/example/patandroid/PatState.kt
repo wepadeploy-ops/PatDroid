@@ -23,7 +23,12 @@ object PatState {
     @Volatile var packetStatus: String = "Off"
     @Volatile var pttStatus: String = "Off"
     @Volatile var varaStatus: String = "Off"
+    /** The radio is keyed (any modem). Also told to patmobile, for the remote page's session map. */
     @Volatile var transmitting: Boolean = false
+        set(v) {
+            field = v
+            runCatching { patmobile.Patmobile.setTransmitting(v) }
+        }
 
     private val main = Handler(Looper.getMainLooper())
     private val observers = mutableSetOf<(Status) -> Unit>()

@@ -178,6 +178,10 @@ class MainActivity : AppCompatActivity() {
             PatTheme.setMode(this@MainActivity, if (theme == "dark") PatTheme.Mode.DARK else PatTheme.Mode.LIGHT)
             applyNativeTheme()
         }
+
+        /** The radio is keyed: the session map points its line at the gateway. */
+        @JavascriptInterface
+        fun transmitting(): Boolean = PatState.transmitting
     }
 
     override fun onDestroy() {

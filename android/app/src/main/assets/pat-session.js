@@ -26,10 +26,36 @@
   function newSession(target, scheme) {
     s = {
       target: target, scheme: scheme, phase: 'call', started: Date.now(), connectedAt: 0,
-      msgs: {}, current: null, error: '', where: null,
+      msgs: {}, current: null, error: '', where: null, tx: null,
     };
     locate(s);
+    watchRadio();
     show(true);
+  }
+
+  // Who is on the air: our radio keyed (PTT) or not. In the app it asks the app; on the
+  // remote page, /pat-remote/radio. During a session data goes both ways (ARQ turns),
+  // so the line follows the radio rather than only the message transfers.
+  var radioTimer = 0, radioSource = null;
+  function readTx(done) {
+    var b = window.PatAndroidTheme;
+    if (b && typeof b.transmitting === 'function') { try { done(!!b.transmitting()); } catch (e) { done(null); } return; }
+    if (radioSource === false) { done(null); return; }
+    var x = new XMLHttpRequest();
+    x.open('GET', '/pat-remote/radio');
+    x.onload = function () {
+      if (x.status !== 200) { radioSource = false; done(null); return; }
+      try { done(!!JSON.parse(x.responseText).tx); } catch (e) { radioSource = false; done(null); }
+    };
+    x.onerror = function () { done(null); };
+    x.send();
+  }
+  function watchRadio() {
+    clearInterval(radioTimer);
+    radioTimer = setInterval(function () {
+      if (!s) return;
+      readTx(function (tx) { if (s && tx !== s.tx) { s.tx = tx; render(); } });
+    }, 250);
   }
 
   // Pat replays its whole log file when the page connects: lines in that first
@@ -84,6 +110,7 @@
 
   function finish(how, why) {
     if (!s || s.phase === 'done' || s.phase === 'fail') return;
+    clearInterval(radioTimer);
     s.phase = how;
     s.error = why;
     s.ended = Date.now();
@@ -286,7 +313,8 @@
     var outs = list.filter(function (m) { return m.dir === 'out'; }), ins = list.filter(function (m) { return m.dir === 'in'; });
     var head, desc, pct = -1, color = COLOR.idle;
     if (ph === 'call') { head = 'Calling ' + (s.target || 'the station') + '\u2026'; desc = 'Waiting for an answer.'; color = COLOR.call; }
-    else if (ph === 'conn') { head = 'Connected'; desc = 'Comparing message lists with ' + (s.target || 'the station') + '\u2026'; color = COLOR.out; }
+    else if (ph === 'conn') { head = 'Connected'; desc = 'Comparing message lists with ' + (s.target || 'the station') +
+        (s.tx === true ? ' \u00b7 your radio is sending' : s.tx === false ? ' \u00b7 listening' : '\u2026'); color = COLOR.out; }
     else if (ph === 'out' || ph === 'in') {
       var c = s.current, n = (ph === 'out' ? outs : ins).indexOf(c) + 1;
       head = (ph === 'out' ? 'Sending ' : 'Receiving ') + '\u201c' + c.subject + '\u201d';
@@ -392,9 +420,15 @@
     }
     var line = box.querySelector('#ps-line'), pulse = box.querySelector('#ps-pulse');
     if (!line) return;
+    // Connected: the line follows the radio (keyed: toward the gateway, else toward us).
+    var dir = ph === 'in' ? 'in' : 'out';
+    if ((ph === 'conn' || ph === 'out' || ph === 'in') && s.tx !== null) {
+      dir = s.tx ? 'out' : 'in';
+      color = COLOR[dir];
+    }
     line.style.stroke = color; // a style, as var() does not work in SVG attributes
     // The path always runs from sender to receiver, so the dashes flow and the arrow points that way.
-    line.setAttribute('d', line.getAttribute(ph === 'in' ? 'data-in' : 'data-out'));
+    line.setAttribute('d', line.getAttribute(dir === 'in' ? 'data-in' : 'data-out'));
     line.setAttribute('class', (ph === 'done' || ph === 'fail') ? '' : 'ps-flow-out');
     var arrow = ph === 'call' || ph === 'conn' || ph === 'out' || ph === 'in';
     if (arrow) { line.setAttribute('marker-end', 'url(#ps-arrow)'); box.querySelector('#ps-arrow path').style.fill = color; }
@@ -402,7 +436,7 @@
     line.setAttribute('stroke-dasharray', ph === 'fail' ? '2 6' : '');
     pulse.setAttribute('class', ph === 'call' ? 'ps-pulse' : '');
     pulse.style.display = ph === 'call' ? '' : 'none';
-    var tip = ph === 'in' ? 'Data flows from ' + s.target + ' to you' : ph === 'out' ? 'Data flows from you to ' + s.target : '';
+    var tip = ph === 'done' || ph === 'fail' || ph === 'call' ? '' : dir === 'in' ? 'Data flows from ' + s.target + ' to you' : 'Data flows from you to ' + s.target;
     box.setAttribute('aria-label', 'Map of you and ' + (s.target || 'the gateway') + (tip ? '. ' + tip : ''));
   }
 })();

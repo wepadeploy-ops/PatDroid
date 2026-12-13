@@ -1,6 +1,7 @@
 package patmobile
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -204,5 +205,31 @@ func TestRemoteInjectsScript(t *testing.T) {
 	}
 	if body, _ := get("/api/mailbox/in"); body != `{"head":"<head>"}` {
 		t.Fatalf("JSON changed: %s", body)
+	}
+}
+
+func TestRemoteRadioState(t *testing.T) {
+	hash, _ := RemoteHashPassword("correct horse")
+	srv := httptest.NewServer(newRemoteHandler("127.0.0.1:1", hash, ""))
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if resp, _ := c.Get(srv.URL + radioPath); resp.StatusCode == http.StatusOK {
+		t.Fatal("radio state without login")
+	}
+	if _, err := c.PostForm(srv.URL+loginPath, url.Values{"password": {"correct horse"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{true, false} {
+		SetTransmitting(on)
+		resp, err := c.Get(srv.URL + radioPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if want := fmt.Sprintf(`{"tx":%t}`, on); string(b) != want {
+			t.Fatalf("got %s, want %s", b, want)
+		}
 	}
 }

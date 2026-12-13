@@ -23,11 +23,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	remoteCookie     = "pat_remote"
+	radioPath        = "/pat-remote/radio"
 	remoteSessionTTL = 7 * 24 * time.Hour
 	remoteIter       = 200_000
 	loginPath        = "/pat-remote/login"
@@ -38,6 +40,12 @@ var remote struct {
 	mu  sync.Mutex
 	srv *http.Server
 }
+
+var radioTX atomic.Bool
+
+// SetTransmitting records whether the radio is keyed (any modem), for the remote
+// page's session map (GET /pat-remote/radio). The app's own page asks the app.
+func SetTransmitting(on bool) { radioTX.Store(on) }
 
 // RemoteHashPassword returns a salted PBKDF2-SHA256 hash of pw, to store and
 // pass to StartRemote. The password itself is never stored.
@@ -192,6 +200,12 @@ func (h *remoteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.Error(w, "login required", http.StatusUnauthorized)
+		return
+	}
+	if r.URL.Path == radioPath {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintf(w, `{"tx":%t}`, radioTX.Load())
 		return
 	}
 	h.proxy.ServeHTTP(w, r)
