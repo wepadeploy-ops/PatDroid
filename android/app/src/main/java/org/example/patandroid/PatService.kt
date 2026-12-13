@@ -157,7 +157,7 @@ class PatService : Service() {
         val pm = patmobile.Patmobile.DefaultAGWPEAddr
         // VARA (xara) and the packet sound card modem need the same sound card.
         val packetMode = if (s.varaEnabled && s.packetMode == RadioSettings.PacketMode.SOUNDCARD) {
-            PatState.packetStatus = "Off: the sound card is used by ${XaraModem.modeName(s)}"
+            PatState.packetStatus = "Off: the sound card is used by ${s.varaModeName}"
             null
         } else s.packetMode
 
@@ -239,7 +239,10 @@ class PatService : Service() {
         if (!s.listenEnabled) return
         val packet = usbModem != null
         val vara = XaraModem.running
-        if (!packet && !vara) return
+        if (!packet && !vara) {
+            if (MercuryModem.running) PatState.appendLog("Hear the radio: not available with Mercury HF yet")
+            return
+        }
         try {
             AudioMonitor.start(this, s.listenVolumePct)
             if (vara) AudioMonitor.startXara()
@@ -251,35 +254,38 @@ class PatService : Service() {
         }
     }
 
-    /** VARA FM or HF through xara, if switched on; it keys the radio itself through our rigctld. */
+    /** VARA FM or HF through xara, or Mercury HF, if switched on; they key the radio through our rigctld. */
     private fun startVara(dataDir: String, s: RadioSettings, pttOk: Boolean) {
         if (!s.varaEnabled) { PatState.varaStatus = "Off"; return }
         try {
-            check(XaraModem.available) { "this build has no VARA modem" }
+            check(if (s.mercury) MercuryModem.available(this) else XaraModem.available) { "this build has no ${s.varaModeName} modem" }
             check(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED) { "microphone permission not granted" }
-            check(micAllowed) { "open the app to start ${XaraModem.modeName(s)}" }
+            check(micAllowed) { "open the app to start ${s.varaModeName}" }
             val call = patmobile.Patmobile.getCallsign(dataDir)
             check(call.isNotBlank()) { "no callsign set" }
-            // PTT switched on but not working: never fall back to VOX, or xara
+            // PTT switched on but not working: never fall back to VOX, or the modem
             // "transmits" with the radio unkeyed.
             check(pttOk || !s.pttEnabled) { "CM108 PTT is not working (${PatState.pttStatus})" }
-            openWithin("the USB sound card", late = { XaraModem.stop() }) {
-                XaraModem.start(this, call, s, if (pttOk) patmobile.Patmobile.DefaultRigctlAddr else null)
+            RadioVolume.hold(this)
+            openWithin("the USB sound card", late = { XaraModem.stop(); MercuryModem.stop() }) {
+                val ptt = if (pttOk) patmobile.Patmobile.DefaultRigctlAddr else null
+                if (s.mercury) MercuryModem.start(this, s, ptt) else XaraModem.start(this, call, s, ptt)
             }
             setPatVara(dataDir, s)
-            val mode = if (s.varaHf) "HF ${s.varaHfBandwidth} Hz" else if (s.varaFmWide) "FM wide" else "FM narrow"
+            val mode = if (s.mercury) "Mercury HF ${s.varaHfBandwidth} Hz" else if (s.varaHf) "HF ${s.varaHfBandwidth} Hz" else if (s.varaFmWide) "FM wide" else "FM narrow"
             PatState.varaStatus = "Running ($mode" +
-                (if (pttOk) ", CM108 PTT" else ", VOX") + (if (s.varaHighSpeed) ", High Speed" else "") + ")"
+                (if (pttOk) ", CM108 PTT" else ", VOX") + (if (s.varaHighSpeed && !s.mercury) ", High Speed" else "") + ")"
         } catch (e: Exception) {
-            XaraModem.stop()
+            XaraModem.stop(); MercuryModem.stop()
+            RadioVolume.release(this)
             PatState.varaStatus = "Failed: ${e.message}"
-            PatState.appendLog("${XaraModem.modeName(s)}: ${e.message}")
-            Log.e(TAG, "xara", e)
+            PatState.appendLog("${s.varaModeName}: ${e.message}")
+            Log.e(TAG, s.varaModeName, e)
         }
     }
 
-    /** Points Pat's varafm or varahf transport at xara, and leaves PTT to xara (no double keying). */
+    /** Points Pat's varafm or varahf transport at the modem, and leaves PTT to it (no double keying). */
     private fun setPatVara(dataDir: String, s: RadioSettings) {
         val cfg = org.json.JSONObject(patmobile.Patmobile.getConfigJSON(dataDir))
         val key = if (s.varaHf) "varahf" else "varafm"
@@ -298,6 +304,8 @@ class PatService : Service() {
         patmobile.Patmobile.stopPacketTNC()    // no new bursts after this
         usbModem?.stop(); usbModem = null      // ends any burst in progress, unkeys
         XaraModem.stop()                       // VARA: releases its PTT first
+        MercuryModem.stop()                    // the same
+        RadioVolume.release(this)
         patmobile.Patmobile.stopRigctl()       // forces PTT off through the driver
         activePtt?.close(); activePtt = null   // and once more directly, to be safe
         PatState.transmitting = false

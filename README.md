@@ -21,6 +21,8 @@ pat-android/
 │   └── rigctl/             rigctld stand-in that forwards Pat's PTT to Kotlin
 ├── third_party/xara/       git submodule: xara, the VARA-compatible modem (Rust)
 ├── scripts/build-aar.sh    gomobile bind for arm64, arm, x86_64
+├── third_party/mercury/    git submodule: Mercury, Rhizomatica's HF modem (C, GPL-3.0)
+├── scripts/build-mercury.sh  builds Mercury (with patches/mercury/) → jniLibs/<abi>/libmercury.so
 ├── scripts/build-xara.sh   cargo build of xara → jniLibs/<abi>/libxara_ffi.so
 ├── patches/xara/           PatDroid's changes to xara (audio tap), applied only while build-xara.sh runs
 ├── android/                Kotlin app
@@ -31,6 +33,7 @@ pat-android/
 │       ├── RadioSettingsActivity.kt  modem choice, sound card, packet and VARA settings
 │       ├── SettingsUi.kt   Material 3 building blocks for the settings screens
 │       ├── XaraModem.kt    runs xara on the USB sound card for Pat's varafm and varahf transports
+│       ├── MercuryModem.kt runs Mercury as its own process for Pat's varahf transport
 │       ├── AudioMonitor.kt "Hear the radio": the modem's RX and TX audio on the phone speaker
 │       ├── RemoteAccess.kt Pat on Wi-Fi: settings and lifecycle (proxy in patmobile/remote.go)
 │       ├── BluetoothKissBridge.kt    RFCOMM (SPP) ⇄ local KISS socket relay
@@ -50,6 +53,7 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 export ANDROID_HOME=~/Android/Sdk
 ./scripts/build-aar.sh                 # → android/app/libs/patmobile.aar
 ./scripts/build-xara.sh                # → android/app/src/main/jniLibs/ (optional: without it, no VARA)
+./scripts/build-mercury.sh             # → the same folder (optional: without it, no Mercury)
 cd android && gradle assembleDebug     # or open android/ in Android Studio
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -133,11 +137,26 @@ Pat (varafm/varahf) ──VARA TCP 127.0.0.1:8300/8301──▶ xara (Rust, JNI)
 - **Modem:** [xara](https://github.com/NR5P/xara) is an open-source, VARA-compatible modem written in Rust. It is built for Android with `scripts/build-xara.sh` and loaded as `libxara_ffi.so`. Pat talks to it with its normal `varafm` or `varahf` transport, as if it were VARA on a PC.
 - **Setup, FM:** *Menu → Radio*, choose **VARA FM on the USB sound card**. Pick FM narrow (most radios) or FM wide (a flat 9600-baud data port, and the gateway must be wide too). Tap **Save & restart Pat**, then use **Tune** to set the radio's deviation with TX drive. In Pat's Connect dialog choose the `varafm` transport and a gateway, for example `varafm:///GATEWAY-10`.
 - **Setup, HF:** choose **VARA HF on the USB sound card**, with an SSB radio wired to the same kind of USB sound card. Pick the bandwidth Pat listens on (500, 2300 or 2750 Hz; Pat sets it per call from the RMS list, for example `varahf:///GATEWAY?bw=2300`). Set the radio to USB (upper sideband) data and the gateway's dial frequency yourself: the app does not control the radio. Use **Tune** and TX drive so the radio's ALC stays near zero. HF data needs a General class licence or your country's equivalent.
+- **Volume:** Android's media volume also applies to the audio sent to the radio. While VARA or Mercury runs, the app holds the sound card's volume at full, so TX drive alone sets the level, and puts it back afterwards.
 - **PTT:** xara keys the radio through the rigctld stand-in and the CM108 GPIO. Pat's own `varafm`/`varahf` rig and `ptt_ctrl` are cleared while xara runs, so the radio is never keyed twice. If the CM108 can't be opened, VARA does not start: it never falls back to VOX with the radio unkeyed.
 - **High Speed:** off by default. These are the faster levels that VARA sells as a licence, so turn it on only if you hold one.
 - **One sound card, one modem:** VARA (FM or HF) and the packet sound card modem need the same sound card, so the Radio screen lets you pick one.
 - **Hear the radio:** *Menu → Radio → USB sound card → Hear the radio* plays what the modem hears, and what it sends while keyed, on the phone's speaker. It has its own volume, because media volume also sets the packet TX level on the sound card. For VARA it reads an audio tap that `patches/xara/0001-listen-tap.patch` adds to xara; `build-xara.sh` applies it for the build and takes it out again. The packet sound card modem feeds it directly. Keep the phone away from the radio's microphone.
 - **If Android loses the sound card:** some phones stop listing the USB microphone after the card drops off USB. Pat still starts, the Status card says what failed, and a phone restart brings the input back.
+
+## Mercury HF
+
+```
+Pat (varahf) ──VARA TCP 127.0.0.1:8300/8301──▶ Mercury (C, its own process) ──AAudio──▶ USB sound card ⇄ radio
+                                                └─ T 1 / T 0 ─▶ 127.0.0.1:4532 rigctl stand-in ─▶ CM108 PTT
+```
+
+- **Modem:** [Mercury](https://github.com/Rhizomatica/mercury) is Rhizomatica's open-source HF modem. It speaks VARA's TCP protocol to Pat, but its own signal on the air: it reaches other Mercury stations, not VARA ones. **Not tested on the air with this app yet.**
+- **Version:** 1.9.28, the submodule's tag. Mercury is still changing what it sends, and 1.9.28 connects only to 1.9.28, so the gateway must run a matching version.
+- **Setup:** *Menu → Radio → Mercury HF on the USB sound card*, with an SSB radio. Set upper sideband data and the gateway's dial frequency on the radio yourself. In Pat's gateway list pick a channel marked **Mercury**; it uses the `varahf` transport. **Tune** sends a tone at the peak level of the TX drive setting.
+- **Build:** `scripts/build-mercury.sh` builds a copy of the submodule with `patches/mercury/*.patch` as a program named `libmercury.so`; Android only lets an app run programs from its native library folder. The patch makes the TCP ports reachable from the phone only, keys PTT through the rigctl stand-in, and shuts Mercury down when the app stops or dies.
+- **Licence:** Mercury and the patch are GPL-3.0-or-later. It runs as a separate program and is not linked into the app. The APK carries the licence text (`assets/licenses/`), and the source is the submodule plus the patch in this repository.
+- **Not yet:** Hear the radio does not work with Mercury.
 
 ## Winlink forms
 
@@ -172,6 +191,7 @@ While Pat calls a station and exchanges mail, a panel slides up over the mailbox
 *Made-up stations and messages.*
 
 - **Map:** your grid square (Pat's settings) and the gateway's grid square from Pat's RMS list, on OpenStreetMap tiles when there is internet; offline, a plain grid. The WebView names the app to the tile server (`PatDroid/<version>` in its User-Agent), as OpenStreetMap asks. A station not on the RMS list, and telnet sessions, get the text without a map.
+- **Time left:** once messages are offered, the panel shows how long the rest should take, roughly when it will be done, and the speed. It adds up the compressed sizes in the session log, for both directions, and divides by the speed of the last 90 seconds, turnarounds included, so it works the same for every mode. Until there is a measured speed it uses the last one with that station, or in that mode (kept in the browser). "At least" means the gateway may have more messages to offer. After 90 seconds without data it says so instead of guessing.
 - **Who is on the air:** during the session the line follows the radio's PTT, since data goes both ways (VARA and packet take turns): keyed, a blue line toward the gateway; not keyed, an orange line toward you. In the app the page asks the app; on the remote page it reads `/pat-remote/radio`.
 - **Line:** it always runs from the station sending to the one receiving, with an arrowhead at the receiving end and dashes flowing that way. Grey toward the gateway while calling; blue, arcing above, toward the gateway while sending; orange, arcing below, toward you while receiving; solid green when done; red dots when it failed.
 - **Text:** from Pat's live websocket: its status (dialing, connected), its progress reports (subject, bytes) and its log lines (connecting, failed, disconnected). Pat replays its log when the page connects; that first burst is ignored.
@@ -213,7 +233,7 @@ Manage Pat from a laptop or tablet: *Menu → Remote access (Wi-Fi)*, set a pass
 ## Next phases
 
 - **Phase 3: USB serial / PACTOR.** usb-serial-for-android, bridged like the Bluetooth TNC.
-- **Phase 4: ARDOP/VARA.** VARA FM and VARA HF on the phone are done (xara, above); VARA HF has not been tested on air yet.
+- **Phase 4: ARDOP/VARA.** VARA FM and VARA HF on the phone are done (xara, above); VARA HF has not been tested on air yet. Mercury HF is built in, also untested on air.
   - VARA HF through xara on the same sound card.
   - ardopcf built with the NDK and Oboe/AAudio on the CM108 sound card. Its host-PTT requests go to Pat, and Pat keys the radio through the `android-ptt` rig above.
 

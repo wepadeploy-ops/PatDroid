@@ -4,3 +4,7 @@
 [submodule "third_party/xara"]
 	path = third_party/xara
 	url = https://github.com/NR5P/xara
+[submodule "third_party/mercury"]
+	path = third_party/mercury
+	url = https://github.com/Rhizomatica/mercury
+	shallow = true

@@ -1,0 +1,236 @@
+Pat Droid's changes to Mercury, Android builds only (GPL-3.0-or-later, like Mercury):
+- the TNC listens on 127.0.0.1 only
+- PTT through a rigctld server without Hamlib (-R 2 -A 127.0.0.1:4532)
+- TUNE commands on stdin, and a clean shutdown when stdin closes
+- the sound card input is opened in mono, as CM108-class cards have it
+
+diff --git a/audioio/audioio.c b/audioio/audioio.c
+index 8450fdd..0845670 100644
+--- a/audioio/audioio.c
++++ b/audioio/audioio.c
+@@ -2030,6 +2030,7 @@ void *radio_capture_thread(void *device_ptr)
+     if (audio_subsystem == AUDIO_SUBSYSTEM_COREAUDIO)
+         audio = (ffaudio_interface *) &ffcoreaudio;
+ #elif defined(__ANDROID__)
++    conf.buf.channels = 1;      /* Pat Droid: a CM108 input is mono: open it as it is */
+     conf.buf.buffer_length_msec = 40;
+     if (audio_subsystem == AUDIO_SUBSYSTEM_AAUDIO)
+         audio = (ffaudio_interface *) &ffaaudio;
+diff --git a/data_interfaces/tcp_interfaces.c b/data_interfaces/tcp_interfaces.c
+index 9c768bb..cd5a184 100644
+--- a/data_interfaces/tcp_interfaces.c
++++ b/data_interfaces/tcp_interfaces.c
+@@ -44,6 +44,14 @@
+ #endif
+ 
+ #include "tcp_interfaces.h"
++
++/* Pat Droid: on a phone the TNC is for the app itself only.  The TNC has no
++ * password and can key the radio, so it must not be reachable from Wi-Fi. */
++#ifdef __ANDROID__
++#define TNC_LISTEN_ADDR htonl(INADDR_LOOPBACK)
++#else
++#define TNC_LISTEN_ADDR INADDR_ANY
++#endif
+ #include "arq_tnc.h"
+ #include "arq_crypto.h"
+ #include <errno.h>
+@@ -394,7 +402,7 @@ static int open_listener_socket(int port, int port_type, const char *tag)
+ 
+     memset(&local_addr, 0, sizeof(local_addr));
+     local_addr.sin_family = AF_INET;
+-    local_addr.sin_addr.s_addr = INADDR_ANY;
++    local_addr.sin_addr.s_addr = TNC_LISTEN_ADDR;
+     local_addr.sin_port = htons(port);
+ 
+     if (bind(fd, (struct sockaddr *)&local_addr, sizeof(local_addr)) < 0)
+@@ -2899,7 +2907,7 @@ void *tcp_server_thread(void *port_ptr)
+ 
+     memset(&local_addr, 0, sizeof(local_addr));
+     local_addr.sin_family = AF_INET;
+-    local_addr.sin_addr.s_addr = INADDR_ANY;
++    local_addr.sin_addr.s_addr = TNC_LISTEN_ADDR;
+     local_addr.sin_port = htons(tcp_port);
+ 
+     if (bind(tcp_socket, (struct sockaddr *)&local_addr, sizeof(local_addr)) < 0)
+diff --git a/main.c b/main.c
+index ecc2a94..d7acd53 100644
+--- a/main.c
++++ b/main.c
+@@ -254,6 +254,46 @@ static const char *win_default_log_path(void)
+ }
+ #endif
+ 
++#ifdef __ANDROID__
++#ifdef __x86_64__
++int _ffcpu_features;         /* ffbase: declared, not defined, in this build */
++#endif
++
++/* Pat Droid runs Mercury as a child process and holds its stdin.  Lines on it
++ * are "TUNE <dBFS>" and "TUNE OFF": the TNC's control port takes one client,
++ * and Pat may have it.  End of file means the app stopped us, or died: shut
++ * down, so that no modem is left behind keying the radio. */
++static void *host_stdin_thread(void *arg)
++{
++    (void)arg;
++    char line[64];
++    while (fgets(line, sizeof(line), stdin))
++    {
++        line[strcspn(line, "\r\n")] = '\0';
++        if (!g_engine_up || mercury_stop || g_stop_requested)
++            continue;
++        if (!strcmp(line, "TUNE OFF"))
++            modem_tune_stop();
++        else if (!strncmp(line, "TUNE ", 5))
++        {
++            char *end = NULL;
++            float dbfs = strtof(line + 5, &end);
++            if (end != line + 5 && *end == '\0')
++                modem_tune_start(dbfs);
++        }
++    }
++    kill(getpid(), SIGTERM);
++    return NULL;
++}
++
++static void start_host_stdin_thread(void)
++{
++    pthread_t th;
++    if (pthread_create(&th, NULL, host_stdin_thread, NULL) == 0)
++        pthread_detach(th);
++}
++#endif
++
+ int main(int argc, char *argv[])
+ {
+ #ifdef _WIN32
+@@ -286,6 +326,9 @@ int main(int argc, char *argv[])
+     mercury_print_version_banner();
+ 
+     install_termination_handlers();
++#ifdef __ANDROID__
++    start_host_stdin_thread();
++#endif
+ 
+     if (cli.cpu_nr != -1)
+     {
+diff --git a/radio_io/radio_io.c b/radio_io/radio_io.c
+index 7b3cc6d..9a58c27 100644
+--- a/radio_io/radio_io.c
++++ b/radio_io/radio_io.c
+@@ -550,6 +550,115 @@ static void hamlib_close(void)
+     rig_cleanup(g_radio);
+     g_radio = NULL;
+ }
++#elif defined(__ANDROID__)
++/* Pat Droid: PTT through a rigctld server ("NET rigctl", Hamlib model 2) with
++ * no Hamlib: just "T 1" and "T 0", each answered by one "RPRT n" line.  The
++ * server is the app's own (CM108 GPIO); it unkeys by itself when this
++ * connection closes, so a PTT OFF that fails closes it. */
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <stdlib.h>
++#include <sys/socket.h>
++#include <sys/time.h>
++#include <unistd.h>
++
++#define NET_RIGCTL_MODEL 2
++static int g_rigctl_fd = -1;
++
++static void hamlib_close(void)
++{
++    if (g_rigctl_fd >= 0)
++        close(g_rigctl_fd);
++    g_rigctl_fd = -1;
++}
++
++static int rigctl_connect(const char *device)
++{
++    char host[64];
++    snprintf(host, sizeof(host), "%s", device);
++    char *colon = strrchr(host, ':');
++    struct sockaddr_in sa = { .sin_family = AF_INET };
++    if (!colon)
++        return -1;
++    *colon = '\0';
++    sa.sin_port = htons((uint16_t)atoi(colon + 1));
++    if (inet_pton(AF_INET, host, &sa.sin_addr) != 1)
++        return -1;
++
++    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (fd < 0)
++        return -1;
++    struct timeval tv = { .tv_sec = 2 };
++    int one = 1;
++    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
++    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
++    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0)
++    {
++        close(fd);
++        return -1;
++    }
++    g_rigctl_fd = fd;
++    return 0;
++}
++
++static int rigctl_ptt(bool on)
++{
++    char reply[64];
++    size_t n = 0;
++    if (g_rigctl_fd < 0 ||
++        send(g_rigctl_fd, on ? "T 1\n" : "T 0\n", 4, MSG_NOSIGNAL) != 4)
++        return -1;
++    while (n < sizeof(reply) - 1)
++    {
++        ssize_t r = recv(g_rigctl_fd, reply + n, 1, 0);
++        if (r < 0 && errno == EINTR)
++            continue;
++        if (r != 1)
++            return -1;
++        if (reply[n] == '\n')
++            break;
++        n++;
++    }
++    reply[n] = '\0';
++    return strcmp(reply, "RPRT 0") == 0 ? 0 : -1;
++}
++
++static int hamlib_open(const ptt_config_t *config)
++{
++    if (config->hamlib_model != NET_RIGCTL_MODEL)
++    {
++        HLOGE(RADIO_LOG_TAG, "only NET rigctl (model 2) is in this build");
++        return -1;
++    }
++    if (rigctl_connect(config->device) != 0)
++    {
++        HLOGE(RADIO_LOG_TAG, "PTT server %s does not answer", config->device);
++        return -1;
++    }
++    HLOGI(RADIO_LOG_TAG, "PTT method: rigctld at %s", config->device);
++    return 0;
++}
++
++static int hamlib_set(bool on)
++{
++    int rc = rigctl_ptt(on);
++    if (rc != 0)
++    {
++        /* A server that was restarted: one new connection.  Closing the old
++         * one also unkeys, should the radio still be keyed by it. */
++        hamlib_close();
++        if (rigctl_connect(g_config.device) == 0)
++            rc = rigctl_ptt(on);
++    }
++    if (rc != 0)
++    {
++        HLOGE(RADIO_LOG_TAG, "PTT %s failed", on ? "ON" : "OFF");
++        hamlib_close();
++    }
++    return rc;
++}
+ #else
+ static int hamlib_open(const ptt_config_t *config)
+ {

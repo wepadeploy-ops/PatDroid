@@ -31,8 +31,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     packaging {
-        // Go shared libs must stay extractable/uncompressed-friendly.
-        jniLibs { useLegacyPackaging = false }
+        // Unpacked at install: the Mercury modem is a program, and Android only
+        // lets an app run programs from its native library folder.
+        jniLibs { useLegacyPackaging = true }
     }
 }
 

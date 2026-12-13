@@ -26,10 +26,10 @@ object XaraModem {
     val available: Boolean get() = Native.available
     val running: Boolean get() = handle != 0L && runCatching { Native.running(handle) }.getOrDefault(false)
 
-    /** The xara version, or null when this build has no modem library. */
     /** "VARA HF" or "VARA FM", for messages. */
     fun modeName(s: RadioSettings) = if (s.varaHf) "VARA HF" else "VARA FM"
 
+    /** The xara version, or null when this build has no modem library. */
     fun version(): String? = if (available) runCatching { Native.version() }.getOrNull() else null
 
     /**
@@ -117,7 +117,7 @@ object XaraModem {
         return any
     }
 
-    private fun usb(am: AudioManager, kind: Int): AudioDeviceInfo? = am.getDevices(kind).firstOrNull {
+    internal fun usb(am: AudioManager, kind: Int): AudioDeviceInfo? = am.getDevices(kind).firstOrNull {
         it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
     }
 }

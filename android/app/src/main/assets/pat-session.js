@@ -27,6 +27,7 @@
     s = {
       target: target, scheme: scheme, phase: 'call', started: Date.now(), connectedAt: 0,
       msgs: {}, current: null, error: '', where: null, tx: null,
+      offers: [], block: 0, announced: {}, samples: [], finishAt: 0,
     };
     locate(s);
     watchRadio();
@@ -36,7 +37,7 @@
   // Who is on the air: our radio keyed (PTT) or not. In the app it asks the app; on the
   // remote page, /pat-remote/radio. During a session data goes both ways (ARQ turns),
   // so the line follows the radio rather than only the message transfers.
-  var radioTimer = 0, radioSource = null;
+  var radioTimer = 0, tickTimer = 0, radioSource = null;
   function readTx(done) {
     var b = window.PatAndroidTheme;
     if (b && typeof b.transmitting === 'function') { try { done(!!b.transmitting()); } catch (e) { done(null); } return; }
@@ -56,6 +57,8 @@
       if (!s) return;
       readTx(function (tx) { if (s && tx !== s.tx) { s.tx = tx; render(); } });
     }, 250);
+    clearInterval(tickTimer);
+    tickTimer = setInterval(tick, 1000);
   }
 
   // Pat replays its whole log file when the page connects: lines in that first
@@ -68,10 +71,134 @@
     if (replaying) { quiet(); if (m) lastConnect = { target: m[1], scheme: m[2] }; return; }
     if (m) { newSession(m[1], m[2]); return; }
     if (!s) return;
+    if (onOffer(line)) return;
     if ((m = /Unable to establish connection to remote: (.*)/.exec(line))) finish('fail', m[1]);
     else if (/Connect cancelled/.test(line)) finish('fail', 'Cancelled');
     else if ((m = /Exchange failed: (.*)/.exec(line))) finish('fail', m[1]);
     else if (/Disconnected\./.test(line)) finish('done', '');
+  }
+
+  // ---- Time left -------------------------------------------------------------------------
+  // The session log lists each block of messages before it is sent, with compressed sizes
+  // ("FC EM <mid> <size> <compressed> 0", ours with a ">" in front), then the other end's
+  // answer ("FS YNY"). Those are the bytes to move; how fast they go is measured, so it
+  // works the same for every mode, with the turnarounds counted in.
+  var WINDOW_MS = 90000;  // the speed is that of the last 90 s: HF modes change pace
+  var BLOCK_MAX = 5;      // messages per block: after a full one, more may follow
+
+  function getMsg(dir, mid, subject) {
+    var key = dir + ':' + mid;
+    return s.msgs[key] || (s.msgs[key] = { dir: dir, subject: subject || '', total: 0, done: 0, finished: false, started: false, wanted: false });
+  }
+
+  function onOffer(line) {
+    var m;
+    if ((m = /^(>?)F[A-D] \S+ (\S+) \d+ (\d+)/.exec(line))) {
+      if (!s.offers.length || s.offers[0].dir !== (m[1] ? 'out' : 'in')) s.offers = [];
+      var msg = getMsg(m[1] ? 'out' : 'in', m[2]);
+      msg.total = parseInt(m[3], 10);
+      s.offers.push(msg);
+      delete s.announced[m[2]];
+      return true;
+    }
+    if ((m = /^(>?)FS (\S+)/.exec(line))) {
+      // The answer comes from the receiving end: ours (">") is about messages to us.
+      if (s.offers.length && s.offers[0].dir === (m[1] ? 'in' : 'out')) {
+        var answers = m[2].match(/[Aa!]\d+|[^\d]/g) || [];
+        s.offers.forEach(function (o, i) {
+          var a = answers[i] || '';
+          o.wanted = /^[Yy+Aa!]/.test(a);
+          if (/^[Aa!]\d/.test(a)) o.total = Math.max(0, o.total - parseInt(a.slice(1), 10)); // resumed part way
+        });
+        s.block = s.offers.length;
+        s.offers = [];
+        sample();
+        s.finishAt = 0;
+        tick();
+      }
+      return true;
+    }
+    // Messages waiting at the gateway, announced before they are offered.
+    if ((m = /^;PM: \S+ (\S+) \d+/.exec(line))) { if (!s.msgs['in:' + m[1]]) s.announced[m[1]] = true; return true; }
+    return false;
+  }
+
+  function moved() { return Object.keys(s.msgs).reduce(function (a, k) { return a + s.msgs[k].done; }, 0); }
+  function bytesLeft() {
+    return Object.keys(s.msgs).reduce(function (a, k) {
+      var m = s.msgs[k];
+      return a + (m.finished || !(m.wanted || m.started) ? 0 : Math.max(0, m.total - m.done));
+    }, 0);
+  }
+  function sample() {
+    var b = moved(), last = s.samples[s.samples.length - 1];
+    if (!last || last.b !== b) s.samples.push({ t: Date.now(), b: b });
+  }
+
+  // Bytes per second on the air, and whether it was measured now or remembered.
+  function speed() {
+    var a = s.samples;
+    if (!a.length) return null;
+    var now = Date.now(), from = a[0], lastB = a[a.length - 1].b;
+    if (now - a[a.length - 1].t > WINDOW_MS) return { stalled: now - a[a.length - 1].t };
+    for (var i = 0; i < a.length && a[i].t <= now - WINDOW_MS; i++) from = a[i];
+    var secs = (now - Math.max(from.t, now - WINDOW_MS)) / 1000;
+    if (secs < 4 || lastB <= from.b) return null;
+    return { rate: (lastB - from.b) / secs };
+  }
+
+  // The last speed with this station (or in this mode) gives an estimate until there is a measured one.
+  var RATES = 'pat-session-rates';
+  function rates() { try { return JSON.parse(localStorage.getItem(RATES)) || {}; } catch (e) { return {}; } }
+  function remembered() { var r = rates(); return r[s.scheme + '|' + s.target] || r[s.scheme] || 0; }
+  function remember() {
+    var a = s.samples;
+    if (a.length < 2) return;
+    var b = a[a.length - 1].b - a[0].b, secs = (a[a.length - 1].t - a[0].t) / 1000;
+    if (b < 300 || secs < 2) return;
+    var r = rates(), keys = Object.keys(r);
+    if (keys.length > 60) r = {};
+    r[s.scheme] = r[s.scheme + '|' + s.target] = Math.round(b / secs * 10) / 10;
+    try { localStorage.setItem(RATES, JSON.stringify(r)); } catch (e) { /* private mode */ }
+  }
+
+  // Once a second while connected: moves the finish time gently toward the new estimate.
+  function tick() {
+    if (!s || s.phase === 'call' || s.phase === 'done' || s.phase === 'fail') return;
+    var left = bytesLeft(), v = left ? speed() : null, rate = v && v.rate || (!v && remembered()) || 0;
+    if (left && rate) {
+      var at = Date.now() + left / rate * 1000;
+      s.finishAt = s.finishAt && s.measured === !!v ? s.finishAt + (at - s.finishAt) * 0.25 : at;
+      s.measured = !!v;
+    } else s.finishAt = 0;
+    render();
+  }
+
+  function rough(ms) {
+    var t = Math.max(0, ms / 1000);
+    if (t < 10) return 'a few seconds';
+    if (t < 60) return Math.ceil(t / 5) * 5 + ' s';
+    if (t < 600) { var q = Math.round(t / 15) * 15; return Math.floor(q / 60) + ' min' + (q % 60 ? ' ' + (q % 60) + ' s' : ''); }
+    var m = Math.round(t / 60);
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  }
+
+  // { text, short } for the panel and the folded bar, or null when there is nothing to say.
+  function timeLeft() {
+    if (!s.samples.length && !bytesLeft()) return null;
+    var left = bytesLeft();
+    if (!left) return { text: 'All offered messages moved, finishing up', short: '' };
+    var v = speed();
+    if (v && v.stalled) return { text: 'No data for ' + dur(v.stalled) + ', waiting for the link', short: 'waiting' };
+    if (!s.finishAt) return { text: 'Working out the time left\u2026', short: '' };
+    var ms = s.finishAt - Date.now(), r = rough(ms);
+    var more = s.block >= BLOCK_MAX || Object.keys(s.announced).length > 0;
+    var clock = new Date(s.finishAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return {
+      text: (more ? 'At least ' : 'About ') + r + ' left' + (ms >= 60000 ? ' \u00b7 done around ' + clock : '') + ' \u00b7 ' +
+        (v ? (v.rate >= 1024 ? (v.rate / 1024).toFixed(1) + ' kB/s' : Math.max(1, Math.round(v.rate)) + ' bytes/s') : 'going by your last session'),
+      short: ms < 10000 ? '' : r,
+    };
   }
 
   var lastStatus = {};
@@ -98,11 +225,14 @@
     if (s.phase === 'call') { s.phase = 'conn'; s.connectedAt = Date.now(); }
     var dir = p.receiving ? 'in' : p.sending ? 'out' : null;
     if (!dir) return;
-    var key = dir + ':' + (p.mid || p.subject);
-    var msg = s.msgs[key] || (s.msgs[key] = { dir: dir, subject: p.subject || '(no subject)', total: 0, done: 0, finished: false });
-    msg.total = Math.max(msg.total, p.bytes_total || 0);
+    var msg = getMsg(dir, p.mid || p.subject);
+    if (!s.samples.length) sample(); // the clock starts here when the log did not say earlier
+    msg.subject = p.subject || '(no subject)';
+    msg.started = true;
+    msg.total = p.bytes_total || msg.total;
     msg.done = Math.max(msg.done, p.bytes_transferred || 0);
-    if (p.done) msg.finished = true;
+    if (p.done) { msg.finished = true; msg.done = Math.max(msg.done, msg.total); }
+    sample();
     s.phase = dir;
     s.current = msg;
     render();
@@ -111,6 +241,8 @@
   function finish(how, why) {
     if (!s || s.phase === 'done' || s.phase === 'fail') return;
     clearInterval(radioTimer);
+    clearInterval(tickTimer);
+    remember();
     s.phase = how;
     s.error = why;
     s.ended = Date.now();
@@ -211,7 +343,7 @@
     '#ps-map .ps-attr{position:absolute;right:6px;bottom:4px;font-size:10px;color:var(--muted);background:var(--surface);padding:1px 5px;border-radius:6px;opacity:.9}' +
     '#ps-map .ps-attr a{color:inherit}' +
     '#ps-text{display:flex;flex-direction:column;gap:4px}#ps-head{font-size:17px;font-weight:500}#ps-desc{font-size:14px;color:var(--muted);overflow-wrap:anywhere}' +
-    '#ps-bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden}#ps-bar>div{height:6px;border-radius:3px;transition:width .3s}' +
+    '#ps-eta{font-size:14px;font-weight:500}#ps-eta:empty{display:none}#ps-bar{height:6px;border-radius:3px;background:var(--border);overflow:hidden}#ps-bar>div{height:6px;border-radius:3px;transition:width .3s}' +
     '#ps-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}' +
     '#ps-steps li{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--muted)}' +
     '#ps-steps li span{width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:3px solid var(--border)}' +
@@ -249,7 +381,7 @@
       '<button type="button" class="ps-abort" id="ps-abort">Abort</button>' +
       '<button type="button" class="ps-close" id="ps-close" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
       '<div id="ps-map" role="img"></div>' +
-      '<div id="ps-text"><span id="ps-head"></span><span id="ps-desc"></span></div>' +
+      '<div id="ps-text"><span id="ps-head"></span><span id="ps-desc"></span><span id="ps-eta" aria-live="off"></span></div>' +
       '<div id="ps-bar" aria-hidden="true"><div></div></div>' +
       '<ol id="ps-steps" aria-label="Session steps">' + STEPS.map(function (n) { return '<li><span></span>' + n + '</li>'; }).join('') + '</ol>' +
       '<div class="ps-btns"><button type="button" id="ps-log">Show log</button><button type="button" id="ps-maptoggle"></button></div>';
@@ -258,7 +390,7 @@
     ui = {
       scrim: scrim, sheet: sheet, mini: mini, map: sheet.querySelector('#ps-map'),
       title: sheet.querySelector('#ps-title'), sub: sheet.querySelector('#ps-sub'),
-      head: sheet.querySelector('#ps-head'), desc: sheet.querySelector('#ps-desc'),
+      head: sheet.querySelector('#ps-head'), desc: sheet.querySelector('#ps-desc'), eta: sheet.querySelector('#ps-eta'),
       bar: sheet.querySelector('#ps-bar'), steps: sheet.querySelectorAll('#ps-steps li'),
       abort: sheet.querySelector('#ps-abort'), close: sheet.querySelector('#ps-close'),
       mapBtn: sheet.querySelector('#ps-maptoggle'),
@@ -310,6 +442,9 @@
     ui.sub.textContent = [mode, far].filter(Boolean).join(' \u00b7 ');
 
     var list = Object.keys(s.msgs).map(function (k) { return s.msgs[k]; });
+    var queued = { out: 0, in: 0 };
+    list.forEach(function (m) { if (m.wanted || m.started) queued[m.dir]++; });
+    list = list.filter(function (m) { return m.started; });
     var outs = list.filter(function (m) { return m.dir === 'out'; }), ins = list.filter(function (m) { return m.dir === 'in'; });
     var head, desc, pct = -1, color = COLOR.idle;
     if (ph === 'call') { head = 'Calling ' + (s.target || 'the station') + '\u2026'; desc = 'Waiting for an answer.'; color = COLOR.call; }
@@ -318,7 +453,7 @@
     else if (ph === 'out' || ph === 'in') {
       var c = s.current, n = (ph === 'out' ? outs : ins).indexOf(c) + 1;
       head = (ph === 'out' ? 'Sending ' : 'Receiving ') + '\u201c' + c.subject + '\u201d';
-      desc = (c.total ? kB(c.done) + ' of ' + kB(c.total) + ' \u00b7 ' : '') + 'message ' + n + (ph === 'out' ? ' out' : ' in');
+      desc = (c.total ? kB(c.done) + ' of ' + kB(c.total) + ' \u00b7 ' : '') + 'message ' + n + (queued[ph] > 1 ? ' of ' + queued[ph] : '') + (ph === 'out' ? ' out' : ' in');
       pct = c.total ? Math.min(100, Math.round(c.done * 100 / c.total)) : 0;
       color = COLOR[ph];
     } else if (ph === 'done') {
@@ -332,6 +467,8 @@
     }
     ui.head.textContent = head;
     ui.desc.textContent = desc;
+    var eta = ph === 'conn' || ph === 'out' || ph === 'in' ? timeLeft() : null;
+    ui.eta.textContent = eta ? eta.text : '';
     ui.bar.style.display = pct < 0 ? 'none' : '';
     ui.bar.firstChild.style.width = Math.max(0, pct) + '%';
     ui.bar.firstChild.style.background = color;
@@ -348,7 +485,7 @@
 
     ui.mini.querySelector('i').style.background = color;
     ui.mini.querySelector('b').textContent = head;
-    ui.mini.querySelector('span').textContent = pct >= 0 ? pct + '%' : '';
+    ui.mini.querySelector('span').textContent = [pct >= 0 ? pct + '%' : '', eta && eta.short].filter(Boolean).join(' \u00b7 ');
 
     ui.mapBtn.textContent = mapOn ? 'Hide map' : 'Show map';
     drawMap(color, ph);

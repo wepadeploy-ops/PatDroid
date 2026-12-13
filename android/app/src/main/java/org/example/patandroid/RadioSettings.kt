@@ -73,6 +73,13 @@ class RadioSettings(ctx: Context) {
     var varaHf: Boolean
         get() = p.getBoolean("vara_hf", false)
         set(v) = p.edit().putBoolean("vara_hf", v).apply()
+    /** The Mercury modem instead of xara, on Pat's varahf transport (with varaHf). */
+    var mercury: Boolean
+        get() = p.getBoolean("mercury_hf", false)
+        set(v) = p.edit().putBoolean("mercury_hf", v).apply()
+    /** The sound card modem varaEnabled runs, for messages. */
+    val varaModeName: String
+        get() = if (mercury) "Mercury HF" else XaraModem.modeName(this)
     /** VARA HF default and listening bandwidth, Hz: 500, 2300 or 2750. Pat sets it per call from the RMS list. */
     var varaHfBandwidth: Int
         get() = p.getInt("vara_hf_bw", 2300).let { if (it in HF_BANDWIDTHS) it else 2300 }

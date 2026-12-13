@@ -84,6 +84,7 @@ class Cm108Ptt(private val ctx: Context, gpio: Int) : patmobile.PttDriver {
     @Synchronized override fun setPtt(on: Boolean) {
         if (conn == null) open()
         writeGpio(on)
+        if (on != keyed) Log.i(TAG, if (on) "PTT on (GPIO mask 0x%02x)".format(mask) else "PTT off")
         keyed = on
     }
 

@@ -38,7 +38,7 @@ class RadioSettingsActivity : AppCompatActivity() {
         s = RadioSettings(this)
 
         // ---- Modem: one choice --------------------------------------------
-        val modeOff = ui.choice("Off", "No packet or VARA modem")
+        val modeOff = ui.choice("Off", "No packet, VARA or Mercury modem")
         val modeUsb = ui.choice("Packet on the USB sound card", "Built-in 1200 baud modem, no TNC needed")
         val modeVara = ui.choice(
             "VARA FM on the USB sound card",
@@ -48,11 +48,17 @@ class RadioSettingsActivity : AppCompatActivity() {
             "VARA HF on the USB sound card",
             if (XaraModem.available) "SSB radio, same xara modem" else "Not in this build"
         ).apply { isEnabled = XaraModem.available }
+        val mercuryOk = MercuryModem.available(this)
+        val modeMercury = ui.choice(
+            "Mercury HF on the USB sound card",
+            if (mercuryOk) "Open HF modem, SSB radio. Experimental; reaches Mercury gateways only" else "Not in this build"
+        ).apply { isEnabled = mercuryOk }
         val modeBt = ui.choice("Packet via a Bluetooth TNC", "KISS TNC such as a Mobilinkd")
         val modeNet = ui.choice("Packet via a network TNC", "KISS over TCP, such as Direwolf")
-        val modes = ui.choices(modeOff, modeUsb, modeVara, modeVaraHf, modeBt, modeNet)
+        val modes = ui.choices(modeOff, modeUsb, modeVara, modeVaraHf, modeMercury, modeBt, modeNet)
         modes.check(when {
-            s.varaEnabled && XaraModem.available -> if (s.varaHf) modeVaraHf.id else modeVara.id
+            s.varaEnabled && s.mercury && mercuryOk -> modeMercury.id
+            s.varaEnabled && !s.mercury && XaraModem.available -> if (s.varaHf) modeVaraHf.id else modeVara.id
             s.packetMode == RadioSettings.PacketMode.SOUNDCARD -> modeUsb.id
             s.packetMode == RadioSettings.PacketMode.BLUETOOTH -> modeBt.id
             s.packetMode == RadioSettings.PacketMode.NETWORK -> modeNet.id
@@ -67,7 +73,7 @@ class RadioSettingsActivity : AppCompatActivity() {
         val watchdog = ui.field("TX watchdog", s.pttWatchdogSec.toString(), Kind.NUMBER, help = "Max key time", suffix = "s")
         val listen = ui.switch(
             "Hear the radio",
-            "Plays what the modem hears, and what it sends, on the phone's speaker. Keep the phone away from the radio's microphone.",
+            "Plays what the modem hears, and what it sends, on the phone's speaker. Keep the phone away from the radio's microphone. Not with Mercury yet.",
             s.listenEnabled
         )
         val listenVol = ui.field("Listen volume", s.listenVolumePct.toString(), Kind.NUMBER, suffix = "%", help = "1-100, separate from media volume")
@@ -126,15 +132,20 @@ class RadioSettingsActivity : AppCompatActivity() {
             ),
             hfBw
         )
+        val mercuryHelp = ui.help(
+            "Mercury reaches only other Mercury stations, not VARA ones, and both ends need a matching version " +
+                "(this is 1.9.28). In Pat's gateway list pick one marked Mercury."
+        )
+        val xaraGroup = ui.group(latency.layout, highSpeed)
         val varaCard = ui.card(
-            "VARA", "Connect to VARA gateways through the xara modem.",
-            fmGroup, hfGroup, drive.layout, ui.row(lead.layout, latency.layout), highSpeed, ui.buttons(tune)
+            "VARA and Mercury", null,
+            mercuryHelp, fmGroup, hfGroup, drive.layout, lead.layout, xaraGroup, ui.buttons(tune)
         )
 
         fun show() {
             val m = modes.checkedRadioButtonId
             fun View.on(b: Boolean) { visibility = if (b) View.VISIBLE else View.GONE }
-            val vara = m == modeVara.id || m == modeVaraHf.id
+            val vara = m == modeVara.id || m == modeVaraHf.id || m == modeMercury.id
             usbCard.on(m == modeUsb.id || vara)
             packetCard.on(m == modeUsb.id || m == modeBt.id || m == modeNet.id)
             btGroup.on(m == modeBt.id)
@@ -143,7 +154,9 @@ class RadioSettingsActivity : AppCompatActivity() {
             levelGroup.on(m == modeUsb.id)
             varaCard.on(vara)
             fmGroup.on(m == modeVara.id)
-            hfGroup.on(m == modeVaraHf.id)
+            hfGroup.on(m == modeVaraHf.id || m == modeMercury.id)
+            mercuryHelp.on(m == modeMercury.id)
+            xaraGroup.on(m != modeMercury.id)
         }
         modes.setOnCheckedChangeListener { _, _ -> show() }
         show()
@@ -169,9 +182,10 @@ class RadioSettingsActivity : AppCompatActivity() {
         }
         test.setOnClickListener { testPtt(gpio.int(3)) }
         tune.setOnClickListener {
-            if (!XaraModem.running) { notice("VARA is not running: tap Save & restart Pat first"); return@setOnClickListener }
+            val mercury = MercuryModem.running
+            if (!mercury && !XaraModem.running) { notice("The modem is not running: tap Save & restart Pat first"); return@setOnClickListener }
             tuning = !tuning
-            if (!XaraModem.tune(tuning)) { tuning = false; notice("Could not tune") }
+            if (!(if (mercury) MercuryModem.tune(tuning) else XaraModem.tune(tuning))) { tuning = false; notice("Could not tune") }
             tune.text = if (tuning) "Stop tuning" else TUNE
         }
         listenVol.edit.setOnFocusChangeListener { _, focused ->
@@ -184,9 +198,10 @@ class RadioSettingsActivity : AppCompatActivity() {
 
         save.setOnClickListener {
             val m = modes.checkedRadioButtonId
-            val soundCard = m == modeUsb.id || m == modeVara.id || m == modeVaraHf.id
-            s.varaEnabled = m == modeVara.id || m == modeVaraHf.id
-            s.varaHf = m == modeVaraHf.id
+            s.mercury = m == modeMercury.id
+            s.varaHf = m == modeVaraHf.id || s.mercury
+            s.varaEnabled = m == modeVara.id || s.varaHf
+            val soundCard = m == modeUsb.id || s.varaEnabled
             s.packetMode = when (m) {
                 modeUsb.id -> RadioSettings.PacketMode.SOUNDCARD
                 modeBt.id -> RadioSettings.PacketMode.BLUETOOTH
@@ -255,7 +270,7 @@ class RadioSettingsActivity : AppCompatActivity() {
             add("Packet: ${PatState.packetStatus}")
             if (modem.isNotEmpty()) add(modem)
             add("PTT: ${PatState.pttStatus}")
-            add("VARA: ${PatState.varaStatus}")
+            add("${if (s.mercury) "Mercury" else "VARA"}: ${PatState.varaStatus}")
             if (PatState.transmitting) add("● TRANSMITTING")
         })
         handler.postDelayed({ if (!isFinishing) tick() }, 1000)
