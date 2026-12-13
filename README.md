@@ -172,7 +172,7 @@ While Pat calls a station and exchanges mail, a panel slides up over the mailbox
 *Made-up stations and messages.*
 
 - **Map:** your grid square (Pat's settings) and the gateway's grid square from Pat's RMS list, on OpenStreetMap tiles when there is internet; offline, a plain grid. The WebView names the app to the tile server (`PatDroid/<version>` in its User-Agent), as OpenStreetMap asks. A station not on the RMS list, and telnet sessions, get the text without a map.
-- **Line:** grey dashes while calling, blue dashes moving to the gateway while sending, orange dashes moving to you while receiving, solid green when done, red dots when it failed.
+- **Line:** it always runs from the station sending to the one receiving, with an arrowhead at the receiving end and dashes flowing that way. Grey toward the gateway while calling; blue, arcing above, toward the gateway while sending; orange, arcing below, toward you while receiving; solid green when done; red dots when it failed.
 - **Text:** from Pat's live websocket: its status (dialing, connected), its progress reports (subject, bytes) and its log lines (connecting, failed, disconnected). Pat replays its log when the page connects; that first burst is ignored.
 - **Controls:** **Abort**, **Show log**, **Hide map** (remembered). Tap outside, or the handle, to fold the panel to a one-line bar. It closes by itself 10 s after a session ends, unless you touched it.
 

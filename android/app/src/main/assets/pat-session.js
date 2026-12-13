@@ -195,11 +195,11 @@
     'display:none;align-items:center;gap:10px;padding:10px 14px;border-radius:16px;border:1px solid var(--border);background:var(--surface);' +
     'color:var(--fg);box-shadow:var(--shadow);font:14px/1.3 system-ui,sans-serif;cursor:pointer;text-align:left}' +
     '#ps-mini.open{display:flex}#ps-mini i{width:10px;height:10px;border-radius:50%;flex:none}#ps-mini b{font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '.ps-flow-out{stroke-dasharray:6 10;animation:ps-dash .7s linear infinite}.ps-flow-in{stroke-dasharray:6 10;animation:ps-dash-back .7s linear infinite}' +
+    '.ps-flow-out{stroke-dasharray:6 10;animation:ps-dash .7s linear infinite}' +
     '.ps-pulse{animation:ps-pulse 1.4s ease-out infinite;transform-box:fill-box;transform-origin:center}' +
-    '@keyframes ps-dash{to{stroke-dashoffset:-16}}@keyframes ps-dash-back{to{stroke-dashoffset:16}}' +
+    '@keyframes ps-dash{to{stroke-dashoffset:-16}}' +
     '@keyframes ps-pulse{from{opacity:.9;transform:scale(.6)}to{opacity:0;transform:scale(1.7)}}' +
-    '@media (prefers-reduced-motion:reduce){.ps-flow-out,.ps-flow-in,.ps-pulse{animation:none}}';
+    '@media (prefers-reduced-motion:reduce){.ps-flow-out,.ps-pulse{animation:none}}';
 
   var ui = null, pinned = false, closeTimer = 0, expanded = true, mapKey = '';
   var mapOn = localStorage.getItem('pat-session-map') !== 'off';
@@ -367,6 +367,10 @@
       var bow = Math.min(40, len * 0.18), nx = -dy / len, ny = dx / len;
       if (ny > 0) { nx = -nx; ny = -ny; }
       var C = { x: mx + nx * bow, y: my + ny * bow };
+      // Two lanes: sending bows up from you to the gateway, receiving bows down from the gateway to you.
+      var D = { x: mx - nx * bow, y: my - ny * bow };
+      var dOut = 'M' + A.x + ' ' + A.y + ' Q' + C.x + ' ' + C.y + ' ' + B.x + ' ' + B.y;
+      var dIn = 'M' + B.x + ' ' + B.y + ' Q' + D.x + ' ' + D.y + ' ' + A.x + ' ' + A.y;
       var label = function (p, text, below) {
         var w = text.length * 7 + 16, y = below ? p.y + 14 : p.y - 36;
         y = Math.max(4, Math.min(H - 26, y));
@@ -377,7 +381,9 @@
       var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
       box.insertAdjacentHTML('beforeend',
         '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' +
-        '<path id="ps-line" d="M' + A.x + ' ' + A.y + ' Q' + C.x + ' ' + C.y + ' ' + B.x + ' ' + B.y + '" fill="none" stroke-width="3" stroke-linecap="round"/>' +
+        // Arrowhead at the receiving end, set back from the station dot.
+        '<defs><marker id="ps-arrow" viewBox="0 0 10 10" refX="19" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>' +
+        '<path id="ps-line" data-out="' + dOut + '" data-in="' + dIn + '" d="' + dOut + '" fill="none" stroke-width="3" stroke-linecap="round"/>' +
         '<circle id="ps-pulse" cx="' + B.x + '" cy="' + B.y + '" r="14" fill="none" stroke="#f5a524" stroke-width="2"/>' +
         '<circle cx="' + A.x + '" cy="' + A.y + '" r="7" fill="#5b9dff" stroke="var(--surface)" stroke-width="3"/>' +
         '<circle cx="' + B.x + '" cy="' + B.y + '" r="7" fill="var(--fg)" stroke="var(--surface)" stroke-width="3"/>' +
@@ -386,8 +392,13 @@
     }
     var line = box.querySelector('#ps-line'), pulse = box.querySelector('#ps-pulse');
     if (!line) return;
-    line.setAttribute('stroke', color);
-    line.setAttribute('class', ph === 'in' ? 'ps-flow-in' : (ph === 'done' || ph === 'fail') ? '' : 'ps-flow-out');
+    line.style.stroke = color; // a style, as var() does not work in SVG attributes
+    // The path always runs from sender to receiver, so the dashes flow and the arrow points that way.
+    line.setAttribute('d', line.getAttribute(ph === 'in' ? 'data-in' : 'data-out'));
+    line.setAttribute('class', (ph === 'done' || ph === 'fail') ? '' : 'ps-flow-out');
+    var arrow = ph === 'call' || ph === 'conn' || ph === 'out' || ph === 'in';
+    if (arrow) { line.setAttribute('marker-end', 'url(#ps-arrow)'); box.querySelector('#ps-arrow path').style.fill = color; }
+    else line.removeAttribute('marker-end');
     line.setAttribute('stroke-dasharray', ph === 'fail' ? '2 6' : '');
     pulse.setAttribute('class', ph === 'call' ? 'ps-pulse' : '');
     pulse.style.display = ph === 'call' ? '' : 'none';
