@@ -16,6 +16,21 @@ ndk=${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | ta
 
 git submodule update --init third_party/xara
 
+# PatDroid's changes to xara (patches/xara/*.patch), applied for the build and
+# taken out again afterwards, so the submodule stays as NR5P published it.
+patches=($(ls patches/xara/*.patch 2>/dev/null || true))
+unpatch() {
+  for ((i=${#patches[@]}-1; i>=0; i--)); do
+    git -C third_party/xara apply -R "$root/${patches[i]}" 2>/dev/null || true
+  done
+}
+for p in "${patches[@]}"; do
+  # Left applied by an interrupted build: fine as it is.
+  git -C third_party/xara apply -R --check "$root/$p" 2>/dev/null && continue
+  git -C third_party/xara apply "$root/$p" || { echo "patch $p does not apply" >&2; unpatch; exit 1; }
+done
+trap unpatch EXIT
+
 case "$(uname -s)" in
   Darwin) host=darwin-x86_64; ext="" ;;
   MINGW*|MSYS*|CYGWIN*) host=windows-x86_64; ext=".cmd" ;;

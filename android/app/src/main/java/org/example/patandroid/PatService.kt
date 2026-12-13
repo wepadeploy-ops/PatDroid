@@ -230,6 +230,25 @@ class PatService : Service() {
         runCatching { patmobile.Patmobile.configurePtt(dataDir, patmobile.Patmobile.DefaultRigctlAddr, pttOk) }
 
         startVara(dataDir, s, pttOk)
+        startListening(s)
+    }
+
+    /** Hear the radio, when switched on and a sound card modem runs. */
+    private fun startListening(s: RadioSettings) {
+        AudioMonitor.stop()
+        if (!s.listenEnabled) return
+        val packet = usbModem != null
+        val vara = XaraModem.running
+        if (!packet && !vara) return
+        try {
+            AudioMonitor.start(this, s.listenVolumePct)
+            if (vara) AudioMonitor.startXara()
+            PatState.appendLog("Hear the radio: on, on the phone speaker at ${s.listenVolumePct}%")
+        } catch (e: Exception) {
+            AudioMonitor.stop()
+            PatState.appendLog("Hear the radio: ${e.message}")
+            Log.e(TAG, "monitor", e)
+        }
     }
 
     /** VARA FM or HF through xara, if switched on; it keys the radio itself through our rigctld. */
@@ -274,6 +293,7 @@ class PatService : Service() {
     }
 
     private fun stopRadio() {
+        AudioMonitor.stop()
         btBridge?.stop(); btBridge = null
         patmobile.Patmobile.stopPacketTNC()    // no new bursts after this
         usbModem?.stop(); usbModem = null      // ends any burst in progress, unkeys

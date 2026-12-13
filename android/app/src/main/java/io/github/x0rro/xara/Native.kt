@@ -33,4 +33,12 @@ object Native {
 
     /** The next piece of what the modem received, as readable text, or null. */
     external fun nextReceived(): String?
+
+    // Added by PatDroid (patches/xara/0001-listen-tap.patch):
+
+    /** Audio tap on or off: what the modem hears, and what it sends while keyed. */
+    external fun listen(on: Boolean)
+
+    /** Fills buf with tapped audio (mono, 16-bit, 48 kHz), waiting up to waitMs; samples, or -1 when off. */
+    external fun listenRead(buf: ShortArray, waitMs: Int): Int
 }

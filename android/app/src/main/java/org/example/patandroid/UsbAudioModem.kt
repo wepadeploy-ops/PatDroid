@@ -88,6 +88,8 @@ class UsbAudioModem(ctx: Context, private val ptt: Cm108Ptt) : patmobile.AudioOu
                 n > 0 -> patmobile.Patmobile.feedAudio(buf.copyOf(n))
                 n < 0 -> { Log.w(TAG, "audio read error $n"); SystemClock.sleep(200) }
             }
+            // Hear the radio: what comes in, except while we transmit (then the burst plays).
+            if (n > 0 && !PatState.transmitting) AudioMonitor.feed(buf, n, inRate)
         }
     }
 
@@ -100,6 +102,7 @@ class UsbAudioModem(ctx: Context, private val ptt: Cm108Ptt) : patmobile.AudioOu
         val keyedAt = SystemClock.elapsedRealtime()
         PatState.transmitting = true
         ptt.setPtt(true)
+        AudioMonitor.feed(pcm, pcm.size, outRate)
         try {
             var off = 0
             while (off < pcm.size && running) {

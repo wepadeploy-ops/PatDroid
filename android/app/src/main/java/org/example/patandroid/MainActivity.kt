@@ -63,6 +63,9 @@ class MainActivity : AppCompatActivity() {
             settings.javaScriptEnabled = true      // Pat's UI is a JS app
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
+            // Name the app to tile servers (OpenStreetMap's usage policy), for the session map.
+            settings.userAgentString = settings.userAgentString + " PatDroid/" +
+                runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
             // Theme bridge for the injected script (current theme, and the page's switch).
             addJavascriptInterface(ThemeBridge(), "PatAndroidTheme")
             webViewClient = object : WebViewClient() {

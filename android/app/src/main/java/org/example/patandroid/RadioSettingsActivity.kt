@@ -65,6 +65,12 @@ class RadioSettingsActivity : AppCompatActivity() {
         val test = ui.outlinedButton("Test PTT")
         val gpio = ui.field("PTT GPIO pin", s.cm108Gpio.toString(), Kind.NUMBER, help = "Usually 3")
         val watchdog = ui.field("TX watchdog", s.pttWatchdogSec.toString(), Kind.NUMBER, help = "Max key time", suffix = "s")
+        val listen = ui.switch(
+            "Hear the radio",
+            "Plays what the modem hears, and what it sends, on the phone's speaker. Keep the phone away from the radio's microphone.",
+            s.listenEnabled
+        )
+        val listenVol = ui.field("Listen volume", s.listenVolumePct.toString(), Kind.NUMBER, suffix = "%", help = "1-100, separate from media volume")
 
         // ---- Packet --------------------------------------------------------
         val btSpinner = Spinner(this)
@@ -100,7 +106,7 @@ class RadioSettingsActivity : AppCompatActivity() {
 
         val usbCard = ui.card(
             "USB sound card", "The CM108 / AIOC interface: audio to and from the radio, and PTT.",
-            usbInfo, ui.buttons(grant, test), ui.row(gpio.layout, watchdog.layout)
+            usbInfo, ui.buttons(grant, test), ui.row(gpio.layout, watchdog.layout), listen, listenVol.layout
         )
         val btGroup = ui.group(ui.help("Bluetooth TNC (pair it in Android settings first)"), btSpinner)
         val netGroup = ui.group(netAddr.layout)
@@ -168,6 +174,9 @@ class RadioSettingsActivity : AppCompatActivity() {
             if (!XaraModem.tune(tuning)) { tuning = false; notice("Could not tune") }
             tune.text = if (tuning) "Stop tuning" else TUNE
         }
+        listenVol.edit.setOnFocusChangeListener { _, focused ->
+            if (!focused) AudioMonitor.setVolume(listenVol.int(60))
+        }
         drive.edit.setOnFocusChangeListener { _, focused ->
             // Live drive change while tuning, to set the radio's deviation.
             if (!focused && XaraModem.running) XaraModem.setDrive(drive.int(s.varaDriveDb).coerceIn(-30, 0))
@@ -194,6 +203,8 @@ class RadioSettingsActivity : AppCompatActivity() {
             s.txLevelPct = txLevel.int(50)
             s.cm108Gpio = gpio.int(3)
             s.pttWatchdogSec = watchdog.int(120)
+            s.listenEnabled = listen.isChecked
+            s.listenVolumePct = listenVol.int(60)
             s.varaFmWide = fmMode.checkedRadioButtonId == fmWide.id
             s.varaHfBandwidth = RadioSettings.HF_BANDWIDTHS[hfChoices.indexOfFirst { it.id == hfBw.checkedRadioButtonId }.let { if (it < 0) 1 else it }]
             s.varaDriveDb = drive.int(-15)

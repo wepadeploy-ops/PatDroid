@@ -49,13 +49,13 @@ object PatTheme {
 
     /**
      * pat-theme.js with the stylesheets embedded, followed by pat-mail.js
-     * (the email-app layout), ready for the WebView.
+     * (the email-app layout) and pat-session.js (the session map), ready for the WebView.
      */
     fun script(ctx: Context): String = script ?: run {
         val a = ctx.assets
         fun read(name: String) = a.open(name).bufferedReader().use { it.readText() }
         val css = read("pat-theme.css") + "\n" + read("pat-mail.css")
-        (read("pat-theme.js").replace("__CSS__", JSONObject.quote(css)) + "\n" + read("pat-mail.js"))
+        (read("pat-theme.js").replace("__CSS__", JSONObject.quote(css)) + "\n" + read("pat-mail.js") + "\n" + read("pat-session.js"))
             .also { script = it }
     }
 

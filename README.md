@@ -22,6 +22,7 @@ pat-android/
 ├── third_party/xara/       git submodule: xara, the VARA-compatible modem (Rust)
 ├── scripts/build-aar.sh    gomobile bind for arm64, arm, x86_64
 ├── scripts/build-xara.sh   cargo build of xara → jniLibs/<abi>/libxara_ffi.so
+├── patches/xara/           PatDroid's changes to xara (audio tap), applied only while build-xara.sh runs
 ├── android/                Kotlin app
 │   └── app/src/main/java/org/example/patandroid/
 │       ├── PatService.kt   foreground service (connectedDevice) + wake lock
@@ -29,7 +30,8 @@ pat-android/
 │       ├── SetupActivity.kt callsign / password / grid
 │       ├── RadioSettingsActivity.kt  modem choice, sound card, packet and VARA settings
 │       ├── SettingsUi.kt   Material 3 building blocks for the settings screens
-│       ├── XaraModem.kt    runs xara on the USB sound card for Pat's varafm transport
+│       ├── XaraModem.kt    runs xara on the USB sound card for Pat's varafm and varahf transports
+│       ├── AudioMonitor.kt "Hear the radio": the modem's RX and TX audio on the phone speaker
 │       ├── RemoteAccess.kt Pat on Wi-Fi: settings and lifecycle (proxy in patmobile/remote.go)
 │       ├── BluetoothKissBridge.kt    RFCOMM (SPP) ⇄ local KISS socket relay
 │       ├── Cm108Ptt.kt     CM108/CM119/SSS162x/AIOC GPIO PTT over USB HID
@@ -134,6 +136,7 @@ Pat (varafm/varahf) ──VARA TCP 127.0.0.1:8300/8301──▶ xara (Rust, JNI)
 - **PTT:** xara keys the radio through the rigctld stand-in and the CM108 GPIO. Pat's own `varafm`/`varahf` rig and `ptt_ctrl` are cleared while xara runs, so the radio is never keyed twice. If the CM108 can't be opened, VARA does not start: it never falls back to VOX with the radio unkeyed.
 - **High Speed:** off by default. These are the faster levels that VARA sells as a licence, so turn it on only if you hold one.
 - **One sound card, one modem:** VARA (FM or HF) and the packet sound card modem need the same sound card, so the Radio screen lets you pick one.
+- **Hear the radio:** *Menu → Radio → USB sound card → Hear the radio* plays what the modem hears, and what it sends while keyed, on the phone's speaker. It has its own volume, because media volume also sets the packet TX level on the sound card. For VARA it reads an audio tap that `patches/xara/0001-listen-tap.patch` adds to xara; `build-xara.sh` applies it for the build and takes it out again. The packet sound card modem feeds it directly. Keep the phone away from the radio's microphone.
 - **If Android loses the sound card:** some phones stop listing the USB microphone after the card drops off USB. Pat still starts, the Status card says what failed, and a phone restart brings the input back.
 
 ## Winlink forms
@@ -157,6 +160,21 @@ Pat's web UI is restyled without changing Pat. The app injects `assets/pat-theme
 - Messages open full screen, with Reply, Reply all, Forward, Archive and Delete buttons. "Edit as new" is in the ⋮ menu.
 - Pat's log is the **Terminal Output** bar at the bottom. Tap it to open or close it.
 - Pat's own menu is hidden. Its Connect, Position report, settings and About items are in the app's ☰ menu.
+
+## Session map
+
+While Pat calls a station and exchanges mail, a panel slides up over the mailbox, in the app and on the remote page. `assets/pat-session.js` builds it from what Pat already sends its web page, so Pat is unchanged.
+
+| Sending | Receiving | Done |
+|---|---|---|
+| <img src="docs/screenshots/session-sending.png" width="200" alt="Session panel: map with a blue dashed line from You to N0GW-10, Sending Welfare check, 1.8 of 3.2 kB, progress bar"> | <img src="docs/screenshots/session-receiving.png" width="200" alt="Session panel: orange dashed line flowing toward You, Receiving Re: Supplies list"> | <img src="docs/screenshots/session-done.png" width="200" alt="Session panel: solid green line, Session finished, 1 sent, 1 received"> |
+
+*Made-up stations and messages.*
+
+- **Map:** your grid square (Pat's settings) and the gateway's grid square from Pat's RMS list, on OpenStreetMap tiles when there is internet; offline, a plain grid. The WebView names the app to the tile server (`PatDroid/<version>` in its User-Agent), as OpenStreetMap asks. A station not on the RMS list, and telnet sessions, get the text without a map.
+- **Line:** grey dashes while calling, blue dashes moving to the gateway while sending, orange dashes moving to you while receiving, solid green when done, red dots when it failed.
+- **Text:** from Pat's live websocket: its status (dialing, connected), its progress reports (subject, bytes) and its log lines (connecting, failed, disconnected). Pat replays its log when the page connects; that first burst is ignored.
+- **Controls:** **Abort**, **Show log**, **Hide map** (remembered). Tap outside, or the handle, to fold the panel to a one-line bar. It closes by itself 10 s after a session ends, unless you touched it.
 
 ## Emergency messages (EMS)
 

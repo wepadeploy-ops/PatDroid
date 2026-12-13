@@ -54,6 +54,15 @@ class RadioSettings(ctx: Context) {
         get() = p.getInt("ptt_watchdog", 120)
         set(v) = p.edit().putInt("ptt_watchdog", v.coerceIn(5, 600)).apply()
 
+    /** Hear the radio: play the sound card modem's RX and TX audio on the phone's speaker. */
+    var listenEnabled: Boolean
+        get() = p.getBoolean("listen_audio", false)
+        set(v) = p.edit().putBoolean("listen_audio", v).apply()
+    /** Its loudness, 1..100 %: separate from media volume, which also sets the packet TX level. */
+    var listenVolumePct: Int
+        get() = p.getInt("listen_volume", 60)
+        set(v) = p.edit().putInt("listen_volume", v.coerceIn(1, 100)).apply()
+
     // ---- VARA FM and HF through the xara modem (on the same USB sound card) ----
 
     /** Runs xara for Pat's varafm or varahf transport. Uses the sound card, so not with SOUNDCARD packet. */

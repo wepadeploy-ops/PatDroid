@@ -1,0 +1,138 @@
+diff --git a/crates/xara-ffi/src/jni.rs b/crates/xara-ffi/src/jni.rs
+index 84f2a1b..9ffc8d9 100644
+--- a/crates/xara-ffi/src/jni.rs
++++ b/crates/xara-ffi/src/jni.rs
+@@ -18,6 +18,7 @@ const GET_ARRAY_LENGTH: usize = 171;
+ const GET_OBJECT_ARRAY_ELEMENT: usize = 173;
+ const GET_BYTE_ARRAY_REGION: usize = 200;
+ const SET_BYTE_ARRAY_REGION: usize = 208;
++const SET_SHORT_ARRAY_REGION: usize = 210;
+ 
+ /// # Safety
+ /// `env` must be a live JNIEnv and `F` the slot's C signature.
+@@ -166,3 +167,26 @@ pub extern "C" fn Java_io_github_x0rro_xara_Native_trusdxTune(_: Env, _: JObject
+         Err(_) => 3,
+     }
+ }
++
++/// Audio tap on or off (see `crate::listen`).
++#[unsafe(no_mangle)]
++pub extern "C" fn Java_io_github_x0rro_xara_Native_listen(_: Env, _: JObject, on: u8) {
++    crate::listen(on != 0);
++}
++
++/// Fills `buf` (a short[]) with tapped audio, waiting up to `wait_ms`; returns the number of
++/// samples, or -1 when the tap is off.
++#[unsafe(no_mangle)]
++pub extern "C" fn Java_io_github_x0rro_xara_Native_listenRead(env: Env, _: JObject, buf: JObject, wait_ms: i32) -> i32 {
++    // SAFETY: the JVM passes a live env and a short[].
++    unsafe {
++        let len = slot::<unsafe extern "C" fn(Env, JObject) -> i32>(env, GET_ARRAY_LENGTH)(env, buf);
++        let mut out = vec![0i16; len.max(0) as usize];
++        let n = crate::listen_read(&mut out, std::time::Duration::from_millis(wait_ms.max(0) as u64));
++        if n > 0 {
++            let set = slot::<unsafe extern "C" fn(Env, JObject, i32, i32, *const i16)>(env, SET_SHORT_ARRAY_REGION);
++            set(env, buf, 0, n, out.as_ptr());
++        }
++        n
++    }
++}
+diff --git a/crates/xara-ffi/src/lib.rs b/crates/xara-ffi/src/lib.rs
+index 20f7f7c..78e4a84 100644
+--- a/crates/xara-ffi/src/lib.rs
++++ b/crates/xara-ffi/src/lib.rs
+@@ -190,3 +190,34 @@ unsafe fn copy_out(item: Option<String>, buf: *mut c_char, cap: usize) -> bool {
+     }
+     true
+ }
++
++static LISTEN: Mutex<Option<std::sync::mpsc::Receiver<Vec<i16>>>> = Mutex::new(None);
++
++/// Starts or stops the audio tap (see `xara::listen`): mono 16-bit at 48 kHz, what the modem
++/// hears while receiving and what it sends while keyed.
++pub fn listen(on: bool) {
++    let mut l = LISTEN.lock().unwrap_or_else(PoisonError::into_inner);
++    if on {
++        *l = Some(xara::listen::start());
++    } else {
++        xara::listen::stop();
++        *l = None;
++    }
++}
++
++/// Copies tapped audio into `buf`, waiting up to `wait` for the first block; returns the number
++/// of samples (0: nothing yet), or -1 when the tap is off.
++pub fn listen_read(buf: &mut [i16], wait: std::time::Duration) -> i32 {
++    let l = LISTEN.lock().unwrap_or_else(PoisonError::into_inner);
++    let Some(rx) = l.as_ref() else { return -1 };
++    let mut n = 0;
++    let mut first = true;
++    while n + xara::audio::BLOCK <= buf.len() {
++        let got = if first { rx.recv_timeout(wait).ok() } else { rx.try_recv().ok() };
++        first = false;
++        let Some(block) = got else { break };
++        buf[n..n + block.len()].copy_from_slice(&block);
++        n += block.len();
++    }
++    n as i32
++}
+diff --git a/crates/xara/src/daemon.rs b/crates/xara/src/daemon.rs
+index fa67c07..0428dfd 100644
+--- a/crates/xara/src/daemon.rs
++++ b/crates/xara/src/daemon.rs
+@@ -803,6 +803,7 @@ fn pump(
+             sent.iter_mut().zip(&out).for_each(|(s, &v)| *s = audio::quantize(v));
+             io.keyed(keyed);
+             io.write(&sent)?;
++            crate::listen::push(if keyed { &sent } else { &rx });
+             if let Some(r) = rec.as_deref_mut() {
+                 r.push(&rx, &sent, record::ptt(keyed, forced, tuning));
+             }
+diff --git a/crates/xara/src/lib.rs b/crates/xara/src/lib.rs
+index 7ec8798..9069e47 100644
+--- a/crates/xara/src/lib.rs
++++ b/crates/xara/src/lib.rs
+@@ -1,5 +1,6 @@
+ #[macro_use]
+ pub mod log;
++pub mod listen;
+ pub mod audio;
+ pub mod cli;
+ pub mod daemon;
+diff --git a/crates/xara/src/listen.rs b/crates/xara/src/listen.rs
+new file mode 100644
+index 0000000..6b6b77e
+--- /dev/null
++++ b/crates/xara/src/listen.rs
+@@ -0,0 +1,31 @@
++//! A tap on the modem's audio, for an app that lets its user hear the channel: what the
++//! modem hears while receiving, and what it sends while keyed. Off unless an app asks.
++
++use std::sync::Mutex;
++use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
++
++/// Blocks of audio::BLOCK samples at audio::RATE: 50 is half a second.
++const DEPTH: usize = 50;
++
++static TAP: Mutex<Option<SyncSender<Vec<i16>>>> = Mutex::new(None);
++
++/// Starts the tap; the receiver gets the audio. Replaces an earlier one.
++pub fn start() -> Receiver<Vec<i16>> {
++    let (tx, rx) = sync_channel(DEPTH);
++    *TAP.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx);
++    rx
++}
++
++pub fn stop() {
++    *TAP.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
++}
++
++/// From the audio loop: never waits. A full queue (a listener that fell behind) drops the block.
++pub(crate) fn push(block: &[i16]) {
++    let Ok(mut tap) = TAP.try_lock() else { return };
++    if let Some(tx) = tap.as_ref() {
++        if let Err(TrySendError::Disconnected(_)) = tx.try_send(block.to_vec()) {
++            *tap = None;
++        }
++    }
++}
