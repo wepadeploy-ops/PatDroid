@@ -102,7 +102,7 @@ class UsbAudioModem(ctx: Context, private val ptt: Cm108Ptt) : patmobile.AudioOu
         val keyedAt = SystemClock.elapsedRealtime()
         PatState.transmitting = true
         ptt.setPtt(true)
-        AudioMonitor.feed(pcm, pcm.size, outRate)
+        AudioMonitor.feed(pcm, pcm.size, outRate, burst = true)
         try {
             var off = 0
             while (off < pcm.size && running) {

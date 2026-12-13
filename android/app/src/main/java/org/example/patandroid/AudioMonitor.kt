@@ -42,8 +42,8 @@ object AudioMonitor {
             .setAudioFormat(AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            // Room for a whole packet burst (a few seconds): writes never wait.
-            .setBufferSizeInBytes(RATE * 2 * 4)
+            // Small: what does not fit is dropped, so the sound stays close to the radio.
+            .setBufferSizeInBytes(RATE / 4 * 2)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         // Not the USB sound card: that is the radio's input.
@@ -58,15 +58,25 @@ object AudioMonitor {
     fun setVolume(pct: Int) { track?.setVolume(pct.coerceIn(1, 100) / 100f) }
 
     /** 16-bit little-endian mono PCM at [rate] Hz, from the packet modem. Never blocks. */
-    fun feed(pcm: ByteArray, len: Int, rate: Int) {
+    fun feed(pcm: ByteArray, len: Int, rate: Int, burst: Boolean = false) {
         val t = track ?: return
         val n = len / 2
         val s = ShortArray(n) { i -> ((pcm[2 * i].toInt() and 0xFF) or (pcm[2 * i + 1].toInt() shl 8)).toShort() }
-        play(t, if (rate == RATE) s else resample(s, rate))
+        play(t, if (rate == RATE) s else resample(s, rate), burst = burst)
     }
 
-    private fun play(t: AudioTrack, s: ShortArray, n: Int = s.size) {
-        // Behind (a full buffer): drop rather than lag further behind the radio.
+    // Packet TX bursts are seconds long: written on their own thread, waiting for room.
+    private val bursts = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /**
+     * Live audio arrives exactly as fast as it plays, so a backlog would stay for
+     * good as delay: it never waits, and what doesn't fit the small buffer is dropped.
+     */
+    private fun play(t: AudioTrack, s: ShortArray, n: Int = s.size, burst: Boolean = false) {
+        if (burst) {
+            bursts.execute { runCatching { if (track === t) t.write(s, 0, n, AudioTrack.WRITE_BLOCKING) } }
+            return
+        }
         runCatching { t.write(s, 0, n, AudioTrack.WRITE_NON_BLOCKING) }
     }
 
